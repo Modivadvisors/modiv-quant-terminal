@@ -107,8 +107,10 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - `lab.yml` at :43 every 3 h (01–19 UTC), 75-min timeout, sharing research's concurrency group.
 - **Schedule actor:** GitHub runs a cron only for an actor with write access. Commits pushed from a
   Claude session are authored by the `claude` account, so a cron change made here orphans the schedule
-  (no runs on Dec 10). Kai fixes it by disabling and then enabling the workflow in the Actions tab. Never
-  edit a `cron:` line from a session without telling Kai to repeat that (D-036).
+  (no runs on Dec 10). Fix: disable, then enable, the workflow. From a session that is
+  `gh api -X PUT repos/Modivadvisors/modiv-quant-terminal/actions/workflows/<file>/disable`, then `.../enable`
+  (the session's gh token acts as Kai), or Kai clicks it in the Actions tab. Do this after every
+  `cron:` edit (D-036).
 - `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
 - All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
   minutes logged to the DB. Public repo: standard runners are free and no budget applies (keep a

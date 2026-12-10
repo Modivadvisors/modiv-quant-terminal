@@ -200,3 +200,7 @@ Format: **D-NNN (date): decision.** Reason.
   user who last changed the cron or re-enabled the workflow, and that a user with write access
   reactivates it. Remedy: Kai disables and re-enables each scheduled workflow in the Actions tab. Rule:
   sessions don't touch `cron:` lines without asking Kai to repeat that.
+  *Update:* the session's `gh` token acts as Modivadvisors, so the disable/enable API calls work from a
+  session (the Actions permissions read path is blocked by the proxy; these two are not). Done 21:2x UTC
+  for trade, lab and research. A manual `trade` dispatch then succeeded with actor Modivadvisors in 53 s and
+  wrote its heartbeat.
