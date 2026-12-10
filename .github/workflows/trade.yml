@@ -1,0 +1,73 @@
+# Trade run every 15 minutes in market hours (SPEC §9.3, §9.4). Cron is UTC and can lag; the engine
+# decides on completed bars only, exits within seconds when NYSE and TSX are both closed or the day
+# is outside the live test window, and refuses any Alpaca URL but the paper endpoint.
+#   14:07–20:52 UTC = 09:07–15:52 ET in winter (EST), plus 21:07 UTC = 16:07 ET for post-close
+#   bookkeeping. In summer (EDT) the hours would be 13–20; see DECISIONS D-021.
+name: trade
+
+on:
+  schedule:
+    - cron: "7,22,37,52 14-20 * * 1-5"
+    - cron: "7 21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "Dry run: real data, in-memory DB, simulated broker"
+        type: boolean
+        default: false
+
+concurrency:
+  group: trade
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+      ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+      ALPACA_BASE_URL: https://paper-api.alpaca.markets
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+    steps:
+      - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.11"
+      - name: Restore virtualenv
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: engine/.venv
+          key: venv-run-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('engine/pyproject.toml') }}
+      - name: Install
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet --upgrade pip
+          .venv/bin/pip install --quiet -e .
+      - name: Restore market-data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/.cache
+          key: data-v1-${{ github.run_id }}
+          restore-keys: data-v1-
+      - name: Trade run
+        env:
+          DRY: ${{ inputs.dry }}
+        run: |
+          if [ "$DRY" = "true" ]; then .venv/bin/python -m jobs.trade_run --dry; else .venv/bin/python -m jobs.trade_run; fi
+      - name: Log Actions minutes
+        if: always()
+        run: .venv/bin/python -m jobs.log_minutes --started "$JOB_STARTED" --workflow trade || true

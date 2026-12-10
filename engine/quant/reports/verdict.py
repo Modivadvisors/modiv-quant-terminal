@@ -3,21 +3,14 @@ closed this does nothing."""
 
 from __future__ import annotations
 
-import pandas as pd
-
 
 def maybe_write_verdict(ctx) -> bool:
     from jobs.common import settings
-    from quant.calendars import sessions
+    from jobs.window import finished, test_sessions
 
     st = settings(ctx)
-    start = pd.Timestamp(st.get("test_start_date") or ctx.cfg["test_window"]["start_date"])
-    n = int(st.get("test_trading_days") or ctx.cfg["test_window"]["trading_days"])
-    sess = sessions("US", start, start + pd.Timedelta(days=n * 2 + 7))[:n]
-    if len(sess) < n:
-        return False
-    today = ctx.now.tz_convert("America/New_York").tz_localize(None).normalize()
-    if today < sess[-1]:
+    sess = test_sessions(ctx.cfg, st)
+    if not finished(ctx.cfg, st, ctx.now):
         return False
     try:
         from quant.reports.final import write_verdict

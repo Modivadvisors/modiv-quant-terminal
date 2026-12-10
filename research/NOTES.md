@@ -90,3 +90,21 @@ restricted to alpaca.markets domains (2026-12-10):
 - Fractional/notional: limit orders allowed, TIF DAY/GTC only, not in the pre-open window.
   → **Whole shares only** (per spec), which also makes `opg`/`cls` straightforward.
   Source: https://docs.alpaca.markets/us/docs/fractional-trading
+
+## Supabase (checked 2026-12-10, Supabase docs via the Supabase connector)
+- REST is PostgREST at `/rest/v1/{table}`. Filters are `col=eq.value` / `is.null` / `gte.`; upserts are a POST with
+  `Prefer: resolution=merge-duplicates` and `?on_conflict=col1,col2`; `Prefer: return=minimal` skips the echo.
+- API keys: every request carries `apikey`. supabase-js copies the API key into `Authorization: Bearer`
+  when there is no user session, and the gateway substitutes the right role for `/rest/v1/*`, for
+  both new `sb_secret_…` keys and legacy service-role JWTs. The engine does the same.
+- The service-role (secret) key bypasses RLS. With RLS enabled and no policies, `anon` and `authenticated`
+  get nothing; privileges were revoked as well, as defence in depth.
+- Bulk inserts: PostgREST requires every object in one request to have the same keys, so the client
+  groups rows by key set.
+
+## GitHub Actions (2026-12-10)
+- docs.github.com is not reachable from the build environment, so these points were not re-checked
+  against the current docs: cron is UTC, runs only on the default branch, can be delayed or dropped at
+  busy times; `concurrency` groups are repository-wide; jobs are billed per job, rounded up to the
+  minute; `actions/cache` keys are immutable, so the data cache is saved under a per-run key and
+  restored by prefix. `ubuntu-latest` is used (D-022).

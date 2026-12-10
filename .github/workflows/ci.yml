@@ -1,0 +1,54 @@
+# Tests and lint on every push (SPEC §9.3). No secrets are needed for the tests: they never touch
+# the network, a broker or the database.
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "web/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.11"
+      - name: Restore virtualenv
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: engine/.venv
+          key: venv-dev-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('engine/pyproject.toml') }}
+      - name: Install
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet --upgrade pip
+          .venv/bin/pip install --quiet -e '.[dev]'
+      - name: Lint
+        run: .venv/bin/ruff check .
+      - name: Tests
+        run: .venv/bin/python -m pytest -q -p no:cacheprovider
+      - name: Log Actions minutes
+        if: always()
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: .venv/bin/python -m jobs.log_minutes --started "$JOB_STARTED" --workflow ci || true

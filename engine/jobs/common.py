@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from quant.config import Secrets, load_config, load_universe
-from quant.db.client import BaseDB, MemoryDB, connect
+from quant.db.client import BaseDB, connect
 from quant.log import StructuredLogger, get_logger
 
 
@@ -80,28 +80,25 @@ def finish(ctx: Ctx, status: str, error: str | None = None, summary: dict | None
                            "status": status, "minutes_used": round(minutes, 3), "error": error,
                            "summary": summary or {}}, "run_id")
     heartbeat(ctx, ctx.run_type)
-    log_actions_minutes(ctx, minutes)
 
 
 def heartbeat(ctx: Ctx, component: str) -> None:
     ctx.db.insert("heartbeats", {"ts": pd.Timestamp.now(tz="UTC"), "component": component, "run_id": ctx.run_id})
 
 
-def log_actions_minutes(ctx: Ctx, minutes: float) -> None:
-    """GitHub bills each job rounded up to the whole minute; track that per month and project it."""
-    if ctx.dry or isinstance(ctx.db, MemoryDB) and not os.environ.get("GITHUB_ACTIONS"):
-        return
+def log_actions_minutes(db: BaseDB, minutes: float, now: pd.Timestamp | None = None) -> dict:
+    """GitHub bills each job rounded up to the whole minute; add one job to this month's total and
+    project the month linearly. Called once per workflow job by ``python -m jobs.log_minutes``."""
     billed = float(max(1, int(minutes) + (minutes % 1 > 0)))
-    month = pd.Timestamp.now(tz="UTC").strftime("%Y-%m")
-    rows = ctx.db.select("actions_usage", eq={"month": month}, limit=1)
-    used = float(rows[0]["minutes_used"]) if rows else 0.0
-    used += billed
-    now = pd.Timestamp.now(tz="UTC")
-    days_in_month = now.days_in_month
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    month = now.strftime("%Y-%m")
+    rows = db.select("actions_usage", eq={"month": month}, limit=1)
+    used = (float(rows[0]["minutes_used"]) if rows else 0.0) + billed
     elapsed = (now.day - 1) + now.hour / 24 + now.minute / 1440
-    projected = used / max(elapsed, 0.5) * days_in_month
-    ctx.db.upsert("actions_usage", {"month": month, "minutes_used": used, "projected": round(projected, 1),
-                                    "updated_at": now}, "month")
+    projected = used / max(elapsed, 0.5) * now.days_in_month
+    row = {"month": month, "minutes_used": used, "projected": round(projected, 1), "updated_at": now}
+    db.upsert("actions_usage", row, "month")
+    return row
 
 
 def research_depth(ctx: Ctx) -> float:

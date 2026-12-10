@@ -215,6 +215,7 @@ def test_research_run_stores_and_reviews(panel, monkeypatch):
     assert sum(v == "live" for v in status.values()) >= 1  # passed strategies, or the baseline fallback
     assert all(r["reason"] for r in db.select("strategy_status"))
     assert db.select("backtest_equity")
+    assert len(db.select("instruments")) == 115 and db.select("macro_series")
     rpt = db.select("daily_reports")
     assert rpt and "DAILY REPORT" in rpt[0]["markdown"] and "Trials counted" in rpt[0]["markdown"]
     # the strategies research stored can be traded by the next trade run
@@ -223,3 +224,45 @@ def test_research_run_stores_and_reviews(panel, monkeypatch):
     assert tr["status"] == "ok" and tr["live"] >= 1 and tr["shadow"] >= 1
     md_, m = build_daily_report(_ctx(db, "2026-12-14 21:30"))
     assert m["orders"] > 0 and "## Trading" in md_
+
+
+def test_live_test_window_gate(panel):
+    from jobs.window import finished, in_window, is_last_session, test_sessions
+
+    db, w = MemoryDB(), World(panel)
+    _seed_live(db, _baseline())
+    cfg = _ctx(db, "2026-12-11 15:07").cfg
+    sess = test_sessions(cfg, {})
+    assert [d.day for d in sess] == [14, 15, 16, 17, 18]
+    assert is_last_session(cfg, {}, pd.Timestamp("2026-12-18 15:07", tz="UTC"))
+    assert not finished(cfg, {}, pd.Timestamp("2026-12-18 20:59", tz="UTC"))
+    assert finished(cfg, {}, pd.Timestamp("2026-12-18 21:00", tz="UTC"))
+    assert in_window(cfg, {"test_start_date": "2026-12-11", "test_trading_days": 1}, pd.Timestamp("2026-12-11 15:07", tz="UTC"))
+    # Friday Dec 11 is before the test: a real (non-dry) run exits without touching the broker
+    w.now = pd.Timestamp("2026-12-11 15:07", tz="UTC")
+    out = trade_run.run(_ctx(db, "2026-12-11 15:07"), w.deps(), enforce_window=True)
+    assert out == {"status": "skipped", "reason": "outside test window"} and w.alpaca.orders == {}
+    w.now = pd.Timestamp("2026-12-14 15:07", tz="UTC")
+    assert trade_run.run(_ctx(db, "2026-12-14 15:07"), w.deps(), enforce_window=True)["status"] == "ok"
+
+
+def test_post_close_run_is_bookkeeping_only(panel):
+    db, w = MemoryDB(), World(panel)
+    _seed_live(db, _baseline())
+    _run(db, w, "2026-12-14 15:07")
+    n = len(w.alpaca.orders)
+    _, out = _run(db, w, "2026-12-14 21:07")  # 16:07 ET: after the close
+    assert out["status"] == "ok" and out["orders"] == 0 and len(w.alpaca.orders) == n
+    assert any(r["ts"] == "2026-12-14T21:07:00+00:00" for r in db.select("equity_curve", eq={"scope": "total"}))
+    _, out = _run(db, w, "2026-12-14 21:52")  # long after: skipped
+    assert out["status"] == "skipped"
+
+
+def test_actions_minutes_projection():
+    from jobs.common import log_actions_minutes
+
+    db = MemoryDB()
+    now = pd.Timestamp("2026-12-11 00:00", tz="UTC")  # 10 days elapsed
+    log_actions_minutes(db, 0.2, now)  # a skipped run still bills a whole minute
+    row = log_actions_minutes(db, 2.5, now)
+    assert row["minutes_used"] == 4 and row["projected"] == pytest.approx(4 / 10 * 31, abs=0.1)

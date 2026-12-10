@@ -231,15 +231,27 @@ def record_fill(ctx: Ctx, state: RunState, order_row: dict, filled_total: float,
 
 
 # ---- main ---------------------------------------------------------------------------------------
-def run(ctx: Ctx, deps: Deps) -> dict:
+def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
+    """One trade cycle. ``enforce_window`` (default: on unless dry) restricts trading to the live test
+    sessions in ``settings``; dry runs and tests may run on any session."""
     cfg, db, log, now = ctx.cfg, ctx.db, ctx.log, ctx.now
     meta = ctx.meta
     ph = {"US": market_phase("US", now, cfg), "CA": market_phase("CA", now, cfg)}
-    window = any(p.is_session and (p.open_ or (p.pre_open and _minutes_to_open(m, now) <= cfg["schedule"]["preopen_window_minutes"])) for m, p in ph.items())
+    lead = cfg["schedule"]["preopen_window_minutes"]
+    window = any(p.is_session and (p.open_ or (p.pre_open and _minutes_to_open(m, now) <= lead)
+                                   or (p.closed and _minutes_since_close(m, now) <= lead))  # final bookkeeping
+                 for m, p in ph.items())
     if not window:
         log.info("run", "Both markets closed; exiting", us=_phase_txt(ph["US"]), ca=_phase_txt(ph["CA"]))
         return {"status": "skipped", "reason": "markets closed"}
     st = settings(ctx)
+    from jobs.window import in_window, is_last_session, test_sessions
+
+    if (not ctx.dry if enforce_window is None else enforce_window) and not in_window(cfg, st, now):
+        sess = test_sessions(cfg, st)
+        log.info("run", f"Outside the live test window ({sess[0].date()} to {sess[-1].date()}); exiting")
+        return {"status": "skipped", "reason": "outside test window"}
+    last_day = is_last_session(cfg, st, now)
 
     # 1. account + first-run safety check ---------------------------------------------------------
     acct = deps.alpaca.account()
@@ -389,7 +401,7 @@ def run(ctx: Ctx, deps: Deps) -> dict:
             except Exception as exc:
                 log.warn("data", "Earnings dates unavailable; blackout can't be checked", error=str(exc))
         submitted = make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash,
-                                    ph, earn, regime, sig)
+                                    ph, earn, regime, sig, last_day)
 
     # 12. shadow books -----------------------------------------------------------------------------
     update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph)
@@ -424,6 +436,14 @@ def _minutes_to_open(market: str, now: pd.Timestamp) -> float:
     if not cal.is_session(day):
         return 1e9
     return (cal.session_open(day) - now).total_seconds() / 60
+
+
+def _minutes_since_close(market: str, now: pd.Timestamp) -> float:
+    cal = get_calendar(market)
+    day = now.tz_convert("America/New_York").tz_localize(None).normalize()
+    if not cal.is_session(day):
+        return 1e9
+    return (now - cal.session_close(day)).total_seconds() / 60
 
 
 def _phase_txt(p: Phase) -> str:
@@ -552,7 +572,7 @@ def flatten_all(ctx: Ctx, deps: Deps, state: RunState, now: pd.Timestamp) -> Non
 
 
 def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash, ph, earn,
-                    regime, sig) -> list:
+                    regime, sig, last_day: bool = False) -> list:
     cfg, db, log, now, meta = ctx.cfg, ctx.db, ctx.log, ctx.now, ctx.meta
     band = cfg["risk"]["rebalance_band"]
     pend, pend_buys = {}, {}
@@ -574,6 +594,8 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
                 if _market_of(meta, sym) != sleeve or sym not in prices:
                     continue
                 sig_t[sym] = int(frac * total * fx / prices[sym])
+            if last_day and s.execution == "close" and ph[sleeve].cls_window:
+                sig_t = {}  # the test ends at today's close: don't open an overnight position past it
             want = desired_now(s.execution, ph[sleeve], sig_t, cur)
             if want is None:
                 want = cur
@@ -784,6 +806,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--now", help="override the clock (ISO timestamp, UTC) for testing")
     a = ap.parse_args(argv)
     now = pd.Timestamp(a.now, tz="UTC") if a.now else None
+    from quant.config import Secrets
+
+    sec = Secrets.from_env()
+    if not a.dry and not (sec.has_db and sec.has_alpaca):
+        print("Trade run needs ALPACA_KEY/ALPACA_SECRET and SUPABASE_URL/SUPABASE_SERVICE_KEY (GitHub secrets); "
+              "use --dry to run without them.")
+        return 1
     ctx = make_ctx("trade", "T", dry=a.dry, now=now)
     try:
         summary = run(ctx, real_deps(ctx, a.dry))

@@ -153,10 +153,28 @@ def review(ctx: Ctx, evals: dict[str, dict], cands: dict[str, Candidate], baseli
     return changes
 
 
+def sync_reference_data(ctx: Ctx, md) -> None:
+    """Keep ``instruments`` in step with universe.yaml and store the last year of macro series."""
+    db, now = ctx.db, ctx.now
+    db.upsert("instruments", [{"symbol": u["symbol"], "yahoo": u.get("yahoo"), "name": u.get("name"),
+                               "exchange": u.get("exchange"), "currency": u.get("currency"), "sector": u.get("sector"),
+                               "asset_type": u.get("asset_type"), "market": u.get("market"), "grp": u.get("group"),
+                               "interlisted_pair": u.get("interlisted_pair"), "active": True, "updated_at": now}
+                              for u in ctx.universe], "symbol")
+    mac = getattr(md, "macro", None)
+    if mac is None or mac.empty:
+        return
+    recent = mac.loc[mac.index >= mac.index.max() - pd.Timedelta(days=365)]
+    rows = [{"series_id": c, "date": d.date(), "value": float(v), "source": "boc" if c.startswith("BOC_") else "fred"}
+            for c in recent.columns for d, v in recent[c].dropna().items()]
+    db.upsert("macro_series", rows, "series_id,date")
+
+
 def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: int | None = None,
         md=None, bars15=None) -> dict:
     cfg, db, log = ctx.cfg, ctx.db, ctx.log
     md = md if md is not None else build_daily_panel(ctx.universe, cfg, fred_key=ctx.secrets.fred_api_key or None, log=log)
+    sync_reference_data(ctx, md)
     spreads = estimate_spreads_bps(md)
     cm = build_cost_model(cfg, md.meta, spreads)
     db.set_setting("spread_estimates_bps", {k: round(float(v), 2) for k, v in spreads.dropna().items()})
@@ -224,6 +242,11 @@ def main(argv=None) -> int:
     ap.add_argument("--budget", type=int)
     ap.add_argument("--optuna-trials", type=int)
     a = ap.parse_args(argv)
+    from quant.config import Secrets
+
+    if not a.dry and not Secrets.from_env().has_db:
+        print("Research run needs SUPABASE_URL/SUPABASE_SERVICE_KEY (GitHub secrets); use --dry to run without them.")
+        return 1
     ctx = make_ctx("research", "R", dry=a.dry)
     try:
         summary = run(ctx, deep=a.deep, budget=a.budget, optuna_trials=a.optuna_trials)

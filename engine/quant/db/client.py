@@ -125,15 +125,25 @@ class PostgrestDB(BaseDB):
             p[k] = f"gte.{_jsonable(v)}"
         return p
 
-    def insert(self, table, rows):
+    @staticmethod
+    def _batches(rows, size: int = 500):
+        """PostgREST rejects a bulk body whose objects don't all have the same keys (PGRST102), so
+        rows are grouped by key set (order kept within a group), then chunked."""
         rows = rows if isinstance(rows, list) else [rows]
-        for i in range(0, len(rows), 500):
-            self._req("POST", table, body=rows[i:i + 500], prefer="return=minimal")
+        groups: dict[tuple, list] = {}
+        for r in rows:
+            groups.setdefault(tuple(sorted(r)), []).append(r)
+        for g in groups.values():
+            for i in range(0, len(g), size):
+                yield g[i:i + size]
+
+    def insert(self, table, rows):
+        for b in self._batches(rows):
+            self._req("POST", table, body=b, prefer="return=minimal")
 
     def upsert(self, table, rows, on_conflict):
-        rows = rows if isinstance(rows, list) else [rows]
-        for i in range(0, len(rows), 500):
-            self._req("POST", table, params={"on_conflict": on_conflict}, body=rows[i:i + 500],
+        for b in self._batches(rows):
+            self._req("POST", table, params={"on_conflict": on_conflict}, body=b,
                       prefer="resolution=merge-duplicates,return=minimal")
 
     def select(self, table, eq=None, order=None, limit=None, columns="*", gte=None):

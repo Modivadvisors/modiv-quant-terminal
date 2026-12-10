@@ -1,0 +1,97 @@
+# Nightly research (SPEC §9.3, §9.5): 22:13 UTC Mon–Fri, deep run Saturday 15:13 UTC, and Day 0 by
+# hand (workflow_dispatch). Refreshes data, runs the variant generator and validation, stores every
+# trial, runs the promote/demote review and writes the daily report (and, after the last test
+# session, the verdict). Research depth shrinks automatically if Actions minutes are on pace to
+# exceed the monthly target.
+name: research
+
+on:
+  schedule:
+    - cron: "13 22 * * 1-5"
+    - cron: "13 15 * * 6"
+  workflow_dispatch:
+    inputs:
+      deep:
+        description: "Deep run (more variants)"
+        type: boolean
+        default: false
+      budget:
+        description: "Override the number of generated variants (blank = config/budget)"
+        required: false
+        default: ""
+
+concurrency:
+  group: research
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # only used to switch the trade schedule off once the test window is over
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+      ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+      ALPACA_BASE_URL: https://paper-api.alpaca.markets
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+    steps:
+      - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.11"
+      - name: Restore virtualenv
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: engine/.venv
+          key: venv-run-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('engine/pyproject.toml') }}
+      - name: Install
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet --upgrade pip
+          .venv/bin/pip install --quiet -e .
+      - name: Restore market-data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/.cache
+          key: data-v1-${{ github.run_id }}
+          restore-keys: data-v1-
+      - name: Research run
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          DEEP: ${{ inputs.deep }}
+          BUDGET: ${{ inputs.budget }}
+        run: |
+          ARGS=()
+          if [ "$SCHEDULE" = "13 15 * * 6" ] || [ "$DEEP" = "true" ]; then ARGS+=(--deep); fi
+          if [[ "$BUDGET" =~ ^[0-9]+$ ]]; then ARGS+=(--budget "$BUDGET"); fi
+          .venv/bin/python -m jobs.research_run "${ARGS[@]}"
+      - name: Save market-data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: engine/.cache
+          key: data-v1-${{ github.run_id }}
+      - name: Stop the trade schedule after the test window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if .venv/bin/python -m jobs.window --finished; then
+            gh workflow disable trade.yml --repo "$GITHUB_REPOSITORY" || true
+            echo "Test window over: trade.yml disabled (re-enable it in the Actions tab to keep trading)."
+          fi
+      - name: Log Actions minutes
+        if: always()
+        run: .venv/bin/python -m jobs.log_minutes --started "$JOB_STARTED" --workflow research || true

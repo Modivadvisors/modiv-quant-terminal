@@ -56,6 +56,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args(argv)
+    from quant.config import Secrets
+
+    sec = Secrets.from_env()
+    if not a.dry and not (sec.has_db and sec.has_alpaca):
+        print("Kill needs ALPACA_KEY/ALPACA_SECRET and SUPABASE_URL/SUPABASE_SERVICE_KEY (GitHub secrets).")
+        return 1
     ctx = make_ctx("kill", "K", dry=a.dry)
     try:
         if a.dry:

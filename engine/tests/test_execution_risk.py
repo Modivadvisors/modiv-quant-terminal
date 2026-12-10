@@ -536,6 +536,10 @@ def test_postgrest_filters_and_requests():
     assert "merge-duplicates" in headers["Prefer"] and json.loads(data) == [{"key": "k", "value": None}]
     assert db.get_setting("k") == 1
     assert seen[-1][2] == {"select": "*", "key": "eq.k", "limit": "1"}
+    seen.clear()
+    db.insert("positions", [{"a": 1}, {"a": 2, "shadow": True}, {"a": 3}])  # mixed key sets → 2 requests
+    bodies = [json.loads(c[3]) for c in seen]
+    assert sorted(len(b) for b in bodies) == [1, 2] and all(len({tuple(sorted(r)) for r in b}) == 1 for b in bodies)
 
 
 def test_memory_db_upsert_select_update():

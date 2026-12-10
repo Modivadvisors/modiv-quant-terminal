@@ -1,0 +1,58 @@
+# Manual kill switch (SPEC §9.3): flatten both sleeves and set TRADING_ENABLED=false.
+# Run it from the Actions tab → kill → Run workflow, and type KILL to confirm. Trading stays off until
+# the `settings` row TRADING_ENABLED is set back to true.
+name: kill
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type KILL to flatten everything and stop trading"
+        required: true
+
+concurrency:
+  group: kill
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  kill:
+    if: inputs.confirm == 'KILL'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+      ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+      ALPACA_BASE_URL: https://paper-api.alpaca.markets
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.11"
+      - name: Restore virtualenv
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: engine/.venv
+          key: venv-run-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('engine/pyproject.toml') }}
+      - name: Install
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet --upgrade pip
+          .venv/bin/pip install --quiet -e .
+      - name: Kill
+        run: .venv/bin/python -m jobs.kill
+      - name: Log Actions minutes
+        if: always()
+        run: .venv/bin/python -m jobs.log_minutes --started "$JOB_STARTED" --workflow kill || true

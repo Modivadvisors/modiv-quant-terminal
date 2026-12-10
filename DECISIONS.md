@@ -76,3 +76,22 @@ Format: **D-NNN (date): decision.** Reason.
 - **D-020 (2026-12-10): Two tables beyond the spec's list:** `virtual_books` (strategy, sleeve, state
   JSON) and `sim_orders` (the TSX sim's order book). Both are needed because each Actions run is a fresh
   process. The research code lives in `quant/generator/` to match the spec's layout.
+- **D-021 (2026-12-10): The trade cron is `7,22,37,52 14-20 * * 1-5` plus `7 21 * * 1-5`, not 13–21.**
+  The live test is in December (EST), when 13:xx UTC is 08:xx ET and every run would only exit. The
+  21:07 UTC (16:07 ET) slot is a post-close bookkeeping run: no orders, final equity and positions
+  for the day. For a summer (EDT) run, shift the hours one earlier.
+- **D-022 (2026-12-10): Workflows run on `ubuntu-latest`.** GitHub's docs site is blocked from the build
+  environment, so `ubuntu-slim`'s availability and limits couldn't be checked. The spec allows the fallback.
+- **D-023 (2026-12-10): Trade runs act only inside the live test window** (the N sessions from
+  `settings.test_start_date`), plus pre-open and post-close bookkeeping within 30 minutes of the bell.
+  On the last session, overnight strategies don't open a position past the final close. After the
+  last close, the research workflow writes the verdict and runs `gh workflow disable trade.yml`, so the
+  schedule stops using Actions minutes (re-enable it in the Actions tab to keep going).
+- **D-024 (2026-12-10): Actions minutes are logged once per workflow job** (`jobs.log_minutes`, an
+  `if: always()` final step), rounded up to whole minutes the way GitHub bills them, so skipped and
+  failed runs count too. Projected month = minutes so far ÷ days elapsed × days in the month.
+- **D-025 (2026-12-10): Schema details.** All tables are RLS-enabled with no policies, and `anon` and
+  `authenticated` have every privilege revoked (default privileges too), so only the service role
+  can read or write. `instruments` is synced from `universe.yaml` and the last year of `macro_series`
+  is stored by each research run. The PostgREST client splits bulk writes by key set, because PostgREST
+  requires every object in one request to have the same keys.
