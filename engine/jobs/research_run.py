@@ -295,7 +295,15 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
             if mx >= lim and c.result.get("passed"):
                 c.result["passed"] = False
                 c.result["reasons"] = c.result.get("reasons", []) + [f"correlation {mx:.2f} with a live strategy ≥ {lim}"]
-    detail = {k for k, c in cands.items() if lifecycle.screen_pass(c.result, cfg)[0] or status.get(k) in lifecycle.SEATED}
+    baseline = next((c.id for c in res.candidates if c.strategy.family == "inverse_vol" and c.origin == "base"), None)
+    if baseline is None:  # lab runs don't rebuild the base strategies
+        baseline = (db.get_setting("baseline") or {}).get("id")
+    else:
+        db.set_setting("baseline", {"id": baseline})
+    # detail (equity, trades) for anything that can hold a seat after tonight's review: screen passes,
+    # strategies already seated, and the baseline (it holds capital whenever nothing else does)
+    detail = {k for k, c in cands.items()
+              if lifecycle.screen_pass(c.result, cfg)[0] or status.get(k) in lifecycle.SEATED or k == baseline}
     # a strategy's screen result is evidence once: re-tests of known strategies (base set, seated) don't recount it
     ids = sorted(cands)
     known = {r["strategy_id"] for i in range(0, len(ids), 100)
@@ -303,11 +311,6 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
     evals = store_results(ctx, res, extra, detail)
     store_trials(ctx, res)
     db.set_setting("n_trials_total", res.n_trials)
-    baseline = next((c.id for c in res.candidates if c.strategy.family == "inverse_vol" and c.origin == "base"), None)
-    if baseline is None:  # lab runs don't rebuild the base strategies
-        baseline = (db.get_setting("baseline") or {}).get("id")
-    else:
-        db.set_setting("baseline", {"id": baseline})
     changes, states = review(ctx, evals, cands, baseline, admit_only=lab and cfg["lab"]["admit_to_shadow"])
     scores = feedback(ctx, evals, changes, states, fresh=set(cands) - known)
     if not lab:

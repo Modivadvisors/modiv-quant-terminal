@@ -214,7 +214,10 @@ def test_research_run_stores_and_reviews(panel, monkeypatch):
     status = {r["strategy_id"]: r["status"] for r in db.select("strategy_status")}
     assert sum(v == "live" for v in status.values()) >= 1  # passed strategies, or the baseline fallback
     assert all(r["reason"] for r in db.select("strategy_status"))
-    assert db.select("backtest_equity")
+    # every seated strategy has its backtest equity stored, the baseline included (even if nothing passes)
+    with_eq = {r["strategy_id"] for r in db.select("backtest_equity")}
+    seated = {k for k, v in status.items() if v in ("live", "probation", "shadow")}
+    assert seated and seated <= with_eq
     assert len(db.select("instruments")) == 115 and db.select("macro_series")
     rpt = db.select("daily_reports")
     assert rpt and "DAILY REPORT" in rpt[0]["markdown"] and "Trials counted" in rpt[0]["markdown"]

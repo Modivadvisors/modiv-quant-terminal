@@ -185,6 +185,27 @@ def review(states: dict[str, StrategyState], cfg: dict, now: pd.Timestamp, day0:
                 move(sid, "retired", f"shadow results contradict the backtest (z {z:.2f} < {a['demote_zscore']})")
             elif len(r) >= p["shadow_max_sessions"]:
                 move(sid, "retired", f"not promoted after {len(r)} shadow sessions; seat freed")
+            elif s.evaluation is not None and not screen_pass(s.evaluation, cfg)[0]:
+                move(sid, "retired", f"no longer passes the screen ({screen_pass(s.evaluation, cfg)[1]}); seat freed")
+        # 4b. capacity: keep at most max_shadow seats and max_shadow_per_family per group, the strongest first
+        #     (same ranking as admissions). Trims shadows left over from before the caps existed.
+        seats = [k for k, v in cur.items() if v == "shadow" and k != baseline_id]
+        seats.sort(key=lambda k: _rank(states[k].evaluation), reverse=True)
+        kept: list[str] = []
+        grp: dict[str, int] = {}
+        for k in [k for k, v in cur.items() if v in CAPITAL]:
+            grp[states[k].group] = grp.get(states[k].group, 0) + 1
+        for sid in seats:
+            g = states[sid].group
+            if len(kept) >= p["max_shadow"]:
+                move(sid, "retired", f"over the shadow capacity ({p['max_shadow']} seats); weaker screen result "
+                                     "than the strategies kept")
+            elif grp.get(g, 0) >= p["max_shadow_per_family"]:
+                move(sid, "retired", f"over the per-group shadow cap ({p['max_shadow_per_family']} for {g}); "
+                                     "weaker screen result than the strategies kept")
+            else:
+                kept.append(sid)
+                grp[g] = grp.get(g, 0) + 1
 
     # 5. admissions: screened candidates take free shadow seats (Day 0: strict passes go straight live)
     holders = [k for k, v in cur.items() if v in CAPITAL]
@@ -202,7 +223,7 @@ def review(states: dict[str, StrategyState], cfg: dict, now: pd.Timestamp, day0:
         ok, _ = screen_pass(s.evaluation, cfg)
         if ok:
             ev = s.evaluation
-            pool.append(((bool(ev.get("passed")), _num(ev.get("dsr")), _num(ev.get("oos_sharpe"))), sid))
+            pool.append((_rank(ev), sid))
     for _, sid in sorted(pool, reverse=True):
         s, ev = states[sid], states[sid].evaluation
         if day0 and not admit_only and ev.get("passed") and len(holders) < a["max_live"] and _corr_ok(sid, states, holders, lim):
@@ -228,6 +249,12 @@ def review(states: dict[str, StrategyState], cfg: dict, now: pd.Timestamp, day0:
         elif cur.get(baseline_id) == "live" and others_live:
             move(baseline_id, "shadow", "a strategy has graduated to full capital; the baseline steps aside")
     return changes
+
+
+def _rank(ev: dict | None) -> tuple:
+    """Seat priority: a strict pass first, then DSR, then OOS Sharpe."""
+    ev = ev or {}
+    return (bool(ev.get("passed")), _num(ev.get("dsr")), _num(ev.get("oos_sharpe")))
 
 
 def _num(x) -> float:

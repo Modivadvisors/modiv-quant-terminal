@@ -577,6 +577,28 @@ def test_lifecycle_admission_seats_diversity_and_cooldown(cfg):
     assert lc.review(states, cfg, NOW, admit_only=True) == []
 
 
+def test_review_trims_leftover_shadows_to_the_caps(cfg):
+    """Shadows from before the caps (D-033): failing ones retire, then the weakest beyond the seat and
+    per-group caps; the strongest are kept and the baseline is untouched."""
+    p = cfg["pipeline"]
+    states = {f"g{i % 8}-{i}": _st("shadow", fwd=[0.0] * 3, group=f"g{i % 8}", ev=_ev(False, sr=0.6 + i / 100),
+                                   since="2027-01-28") for i in range(40)}
+    states["bad"] = _st("shadow", fwd=[0.0] * 3, group="gx", ev=_ev(False, sr=0.2), since="2027-01-28")
+    states["base"] = _st("live", fwd=[0.0] * 3, group="inverse_vol", ev=_ev(False, sr=0.9), since="2027-01-28")
+    ch = lc.review(states, cfg, NOW, baseline_id="base")
+    new = {c.strategy_id: c.new for c in ch}
+    assert new["bad"] == "retired"
+    left = [k for k, v in states.items() if new.get(k, v.status) == "shadow"]
+    assert len(left) <= p["max_shadow"] and "base" not in new
+    groups = pd.Series([states[k].group for k in left]).value_counts()
+    assert groups.max() <= p["max_shadow_per_family"]
+    for g in groups.index:  # within each group the best screen results are the ones kept
+        kept = sorted(states[k].evaluation["oos_sharpe"] for k in left if states[k].group == g)
+        gone = [states[k].evaluation["oos_sharpe"] for k in states if states[k].group == g and k not in left]
+        assert not gone or min(kept) > max(gone)
+    assert all("cap" in c.reason or "capacity" in c.reason or "screen" in c.reason for c in ch if c.new == "retired")
+
+
 def test_scoreboard_thompson_floor_decay_and_events(cfg):
     from quant.generator import scoreboard as sb
 
