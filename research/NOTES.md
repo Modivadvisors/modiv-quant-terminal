@@ -1,0 +1,92 @@
+# research/NOTES.md
+
+What was studied, what was used, what was skipped and why. The clones live in `research/`
+(gitignored); only this file is committed.
+
+## 1. stefan-jansen/machine-learning-for-trading (MIT code; book prose is copyrighted)
+
+The repo is now the **3rd edition** layout (27 chapters + 9 case studies), not the 2nd-edition
+chapter numbers the spec mentions. The 2nd edition lives on the `second-edition` branch. I did a
+shallow sparse checkout of the relevant chapters only (~150 MB) and **did not** run the data download.
+
+| ML4T location | What I took | How it shows up here |
+|---|---|---|
+| `16_strategy_simulation/12_dsr_validation.py` | DSR math: expected max Sharpe from `(1-γ)Φ⁻¹(1-1/N) + γΦ⁻¹(1-1/(Ne))`, computed in **native (per-period) Sharpe units**, with non-excess kurtosis (normal = 3) in the variance term | `quant/validation/dsr.py` works per-period and annualizes only for display. Attribution comment included |
+| `07_defining_the_learning_task/07_multiple_testing.py`, `06_strategy_definition/02_cv_foundations.py` | Label buffer (purge) vs feature buffer (embargo); in pure walk-forward the embargo is zero, but purging still matters when labels span the boundary | `quant/validation/walkforward.py` purges the label horizon (5 days for the weekly ranker) and adds a configurable embargo |
+| `case_studies/etfs/03_financial_features.py` | Feature families: momentum/vol and their differences, oscillators and trend ratios, drawdown and distance from extremes, cross-asset/macro state, a "tradability gate" | The signal-primitive families in `quant/features/primitives.py`; the tradability gate = price > $5 + freshness + liquidity |
+| `18_transaction_costs/01_cost_taxonomy.py`, `11_cost_cliff.py` | Cost = commission + half-spread + square-root impact `η·σ·√participation`; the "cost cliff" idea that intraday edges die first | `quant/backtest/costs.py` (impact applies only above the 1%-of-15-min-volume threshold the spec sets); FRAGILE = dies at 2× costs |
+| `25_live_trading/10_safety_risk_demo.py`, `07_order_state_machine.py`, `02_etfs_deployment_loop.py` | Kill switch, position limits, shadow mode with a virtual portfolio, explicit order states, "four buckets not one status" when submitting | `quant/risk/`, shadow sub-ledgers, and order status tracking (new / accepted / filled / rejected / canceled) |
+| `16_strategy_simulation` (vectorbt notebooks) | The idea of cross-checking a vectorized backtest against an event-driven one | A vectorized engine for search + an event-driven simulator (whole shares, cash) used for cross-checks and shadow mode |
+
+Skipped: the deep-learning, RL, text/RAG, crypto and options chapters (out of scope or not
+explainable enough for a one-week test), and the `ml4t-*` companion libraries (an extra dependency
+surface; the few formulas we need are short and are re-implemented with tests).
+
+## 2. wilsonfreitas/awesome-quant (library menu)
+
+Each candidate was installed on Python 3.11 with `uv` (whole set in ~3 s), on 2026-12-10.
+
+| Need | Pick | Version | Why |
+|---|---|---|---|
+| Arrays / frames / stats | numpy, pandas, scipy | 2.4.6 / 3.1.2 / 1.17.1 | Standard. pandas 3 (copy-on-write) is assumed in the code |
+| Cointegration, OLS | statsmodels | 0.15.0 | Engle–Granger `coint`, ADF |
+| Daily + intraday history, TSX quotes, market monitor | yfinance | 1.8.0 | Free, covers `.TO`, futures, indices, FX. Verified from this session: SPY daily back to 2010, RY.TO 15-min bars |
+| Calendars | exchange_calendars | 4.13.4 | Direct XNYS/XTSE calendars (pandas_market_calendars wraps the same data). Verified: XTSE closed 2026-12-28 (Boxing Day observed) while XNYS is open; both close early 2026-12-24 |
+| Parameter search | optuna | 5.1.0 | TPE sampler for base-strategy params; trials are counted toward the DSR |
+| ML ranker | lightgbm | 4.7.0 | Fast on a CPU runner |
+| Parquet cache | pyarrow | 26.0.1 | |
+| HTTP (Alpaca, FRED, BoC, Supabase PostgREST) | requests | 2.34.2 | Thin, testable clients instead of three SDKs |
+| Tests / lint | pytest, ruff | 9.2.0 / 0.17.6 | |
+
+Considered and **not** used:
+- **vectorbt**: powerful, but it pulls in numba (slow cold install on a runner) and hides the fill
+  timing. The spec wants every number traceable to a formula, so the vectorized engine is our own (~200 lines).
+- **pandas-ta / ta**: indicators like RSI, ATR and Bollinger are a few lines each; owning them keeps the
+  t vs t+1 alignment explicit and tested.
+- **quantstats / empyrical-reloaded**: metrics are re-implemented in `quant/validation/metrics.py`
+  with unit tests, so the dashboard numbers match the code exactly.
+- **Riskfolio-Lib / PyPortfolioOpt**: the allocator is inverse-vol with caps, which needs no optimizer.
+- **alpaca-py SDK**: the REST endpoints we need are few; a small `requests` client is easier to test.
+- **supabase-py**: pulls in realtime/storage/auth clients we don't need; we call PostgREST directly.
+
+## 3. Fincept-Corporation/FinceptTerminal (AGPL-3.0: reference only, no code copied)
+
+Looked only at the README and its feature list: Dashboard, Markets, Portfolio, Economics,
+Backtesting, Algo Trading, Screener, analytics (VaR, Sharpe, portfolio optimization, factor
+discovery). Ideas taken: a launchpad landing page, a separate economics/macro panel, risk analytics
+grouped on one screen. **No source files were opened for copying, and none of its name or branding is used.**
+
+## 4. API facts checked (don't invent API behavior)
+
+Checked live from this session on 2026-12-10 with the paper keys:
+- Paper account: `status=ACTIVE`, equity and cash **$100,000**, `multiplier=2` (margin buying power
+  $200k). **The engine caps gross exposure at 100% of sleeve equity itself**; it never relies on
+  `buying_power`. `pattern_day_trader` and `daytrade_count` came back `null` on a fresh account, so the code
+  treats missing fields as "unknown" and logs them.
+- `GET /v2/clock` works; Alpaca reports next open/close in ET with offset.
+- Market data on the free plan: **historical SIP bars are available** (daily back to at least 2016, and
+  15-min) as long as the end is more than 15 minutes ago. Live/latest quotes use `feed=iex`. IEX historical
+  15-min bars for 2016 return empty, so deep intraday history must use `feed=sip`.
+- FRED `series/observations` works with the key (DGS10 latest 2026-12-08). BoC Valet
+  `observations/FXUSDCAD/json` works without a key.
+- yfinance: `CAD=X`, `.TO` tickers, `^VIX3M` all return data. Plain curl to Yahoo gets 429s;
+  yfinance's own session (cookie + crumb) is fine.
+- GitHub Actions: cron is UTC, default branch only, may be delayed (SPEC §9.3); the job decides
+  on the last *completed* bar.
+
+## 5. Alpaca order rules (from the docs)
+
+`docs.alpaca.markets` is not on this session's network allowlist, so these come from a web search
+restricted to alpaca.markets domains (2026-12-10):
+- **`opg`** (market/limit on open): orders submitted **after 9:28 ET** and before 19:00 ET are **rejected**.
+  After 19:00 ET they queue for the next day's opening auction.
+  → The engine submits `opg` orders before 09:25 ET (a 3-min safety margin). Otherwise it falls back to a
+  marketable-limit DAY order after the open and logs `OPG_CUTOFF_MISSED`.
+  Source: https://docs.alpaca.markets/us/docs/orders-at-alpaca, https://docs.alpaca.markets/us/reference/postorder
+- **`cls`** (market/limit on close): orders submitted **after 15:50 ET** and before 19:00 ET are **rejected**.
+  → The engine submits `cls` orders before 15:45 ET. The 15:37 ET cron slot (20:37 UTC in EST) is the
+  intended one, so a run delayed past 15:45 skips the overnight entry for that day and logs why.
+- `opg`/`cls` aren't supported for extended-hours orders. We never trade extended hours.
+- Fractional/notional: limit orders allowed, TIF DAY/GTC only, not in the pre-open window.
+  → **Whole shares only** (per spec), which also makes `opg`/`cls` straightforward.
+  Source: https://docs.alpaca.markets/us/docs/fractional-trading
