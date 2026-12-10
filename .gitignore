@@ -1,0 +1,38 @@
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Reference repo clones (NOTES.md is committed)
+research/*
+!research/NOTES.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Data cache (parquet history lives in the GitHub Actions cache, not git)
+engine/.cache/
+data_cache/
+*.parquet
+
+# Node / Next.js
+node_modules/
+web/.next/
+web/out/
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

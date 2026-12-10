@@ -1,0 +1,124 @@
+# CLAUDE.md: MODIV QUANT TERMINAL
+
+Condensed rules for every session. `SPEC.md` is the full, authoritative spec; read the relevant
+section before working on a component. Log any deviation from the spec in `DECISIONS.md`.
+
+## What this is
+- A **paper-trading** quant experiment for Kai (Queen's Commerce, timezone America/Toronto) and an
+  interview portfolio piece. Every number must be explainable; every trade carries a written reason.
+- $10,000 USD paper book: **US sleeve 70%** (Alpaca paper) / **CA sleeve 30%** (internal TSX sim).
+- Day 0 research picks strategies; then 5 live paper sessions; then a template-generated verdict.
+- A separate project from AXIOM. Never touch AXIOM.
+- **Pure quant: no LLM anywhere in the trading loop or the reports.** Statistical ML (LightGBM) is
+  allowed only when it is validated walk-forward like everything else.
+
+## Absolute rules (never break)
+1. **No real money, ever.** No live-trading path, no "live mode" flag. The engine refuses to start
+   unless the Alpaca base URL is exactly `https://paper-api.alpaca.markets` (unit tested).
+2. On the first run, assert Alpaca equity ≈ $10,000 (±1%); otherwise stop and tell Kai.
+3. **Never print, log, or commit secrets.** `.env` is gitignored; `.env.example` is committed.
+4. Don't invent API behavior. Check current docs (Alpaca, yfinance, BoC Valet, FRED, GitHub
+   Actions, Vercel, Supabase) and record what you checked in `research/NOTES.md`.
+5. Don't copy FinceptTerminal code (AGPL). ML4T code is MIT: adapt it with attribution comments,
+   but don't copy book prose. Don't run ML4T's 4 GB data download.
+6. Brand the dashboard "MODIV QUANT TERMINAL", with no Bloomberg logos, wordmarks or trademarks.
+7. Every tunable lives in `engine/config.yaml`; nothing is hardcoded. The test start date lives in the
+   DB `settings` table, not in code.
+8. Simple and correct beats clever. Every dashboard number traces back to a DB row and a code formula.
+
+## Scope
+- Trades: US stocks, US-listed ETFs, TSX stocks, Canadian ETFs. **Long-only, no leverage, no
+  margin.** No crypto, options, futures, or FX trading (these appear only as data and signal inputs).
+
+## Architecture
+- **GitHub Actions** runs everything (trade every ~15 min in market hours; research nightly). Cron
+  is in UTC, runs only on the default branch, and can lag. Avoid :00/:30. Decide on the last
+  **completed** bar only, and tolerate 15 min of lag.
+- **Alpaca paper**: US orders, IEX data feed. **TSX sim**: CA fills on yfinance `.TO` quotes (store
+  quote_ts; delayed quotes get extra slippage and a "DELAYED" label on the dashboard).
+- **Supabase Postgres** is the single source of truth. RLS is on and anon has no access. Only the
+  service key reads or writes, server-side.
+- **Vercel** hosts only the Next.js dashboard (Hobby crons are once a day, so no trading there).
+- Data: Alpaca, yfinance, FRED, Bank of Canada Valet. History is cached as parquet in the Actions cache.
+
+## Money and ledger
+- Day 0: "transfer" the CA allocation out of Alpaca and write a `sleeve_transfers` row (USD, USDCAD,
+  FX cost at default 1.5%, plus a Norbert's Gambit comparison at about 0.1%, and the CAD received).
+- That USD is **reserved** in Alpaca. Before every US order, a hard check stops it being spent.
+- Consolidated equity (USD) = Alpaca equity − reserved USD + TSX value (CAD) ÷ USDCAD.
+- Rebalance between sleeves at most weekly; each move pays the FX cost. CA weight stays in [0%, 40%].
+
+## Hard risk limits (each one unit tested)
+- Gross exposure ≤ 100% per sleeve. Max 15% per stock, 25% per ETF, 30% per sector (both countries).
+- Daily −3% → flatten and halt until the next session. Weekly −7% → halt until `TRADING_ENABLED` is
+  set back to true by Kai.
+- Earnings blackout for short-horizon single-stock strategies (on by default).
+- Stale data: never trade a symbol whose price is older than the staleness limit.
+- Read Alpaca's account each run (PDT flag, daytrade_count, buying power); handle 403s gracefully.
+
+## Orders
+- US: marketable limit orders (last ± buffer bps); `opg`/`cls` for open/close strategies.
+- Idempotent client order ID: `{run_id}-{strategy}-{symbol}-{side}`. A rerun never double-orders.
+- TSX sim: limits fill only if the next observed price crosses them; market-style orders fill at the
+  next price ± slippage; open/close orders fill at the official price; whole fills only; record the
+  source quote and its timestamp.
+- Reconcile at the start of every run. Alpaca is the truth for the US sleeve.
+
+## Strategy engine
+- Each strategy has `id, family, params, universe_filter, timeframe (1d|15m),
+  generate_signals(), exit_rules, hypothesis` (the economic WHY in plain English).
+- Base families: trend/TSMOM, cross-sectional momentum, short-term mean reversion, pairs
+  (long-only; L/S runs in shadow only), intraday ORB/VWAP (US), overnight, calendar, low-vol,
+  Canada cross-asset (energy/WTI, banks/GoC curve, CAD regime, gold miners), regime overlay
+  (RISK-ON/NEUTRAL/RISK-OFF scales exposure), inverse-vol baseline, LightGBM ranker.
+- Interlisted RY.TO vs RY×USDCAD is a **data-quality panel only**, not a strategy.
+- Variant generator: 40+ primitives, a grammar (ENTRY/EXIT/UNIVERSE/SIZING), Optuna plus a genetic
+  search with a diversity penalty, an auto-written hypothesis for each variant, ≤300 variants per night.
+  **Count every trial** (rejected ones too) toward the multiple-testing correction.
+
+## Validation (be strict)
+- No look-ahead: signal on bar t, fill at t+1 open (or the next 15-min bar). A leaky canary test must fail.
+- Walk-forward (e.g. 3y train / 6m test, 2015 to now). Report OOS only, covering 2020 and 2022.
+- Purging and embargo for anything trained on labels.
+- Costs: US slippage max(5bps, ½ spread) plus impact above 1% of 15-min volume; CA max(8bps, ½ spread),
+  commission $0 (plus a $4.95 scenario), extra slippage when quotes are delayed. Re-run at 2× costs and
+  flag strategies that die there as FRAGILE.
+- DSR (Bailey & López de Prado) and PBO via CSCV (S=16).
+- **Promote only if**: OOS Sharpe > 1.0, DSR > 0.95, PBO < 0.3, MaxDD < 15%, ≥ 40 OOS trades,
+  profitable at 2× costs, correlation < 0.7 with every live strategy (all set in config).
+- Store every backtest: params, metrics, equity, trades, rejection reason, trial number.
+
+## Allocator
+- K ≤ 6 live strategies, inverse-vol weights, ≤ 30% of book each, scaled by regime.
+- Shadow mode: every candidate is simulated on live prices with zero capital.
+- Nightly: demote on a drawdown breach or a live-vs-backtest z < −2; promote if a strategy passes
+  validation and its shadow results don't contradict the backtest. Log every reason.
+- Per-strategy virtual sub-ledgers, netted into a single order per symbol per broker.
+
+## Workflows
+- `trade.yml` cron `7,22,37,52 13-21 * * 1-5`, exits fast when NYSE and TSX are both closed, 10-min timeout.
+- `research.yml` 22:13 UTC Mon–Fri plus Sat 15:13 UTC (deep run), 120-min timeout.
+- `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
+- All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
+  minutes logged to the DB. Budget: under 1,500 of the ~2,000 free private-repo minutes per month;
+  automatically reduce research depth if on pace to go over.
+
+## Dashboard (`/web`)
+- Next.js App Router, TypeScript, Tailwind, lightweight-charts, SWR. Supabase is reached only from
+  server routes. A middleware password gate (httpOnly signed cookie) protects every route, APIs included.
+- Terminal look: black #000, panels #0A0A0A, borders #2A2A2A, amber #FF9F1C, data #E8E8E8,
+  muted #8A8A8A, up #00D26A, down #FF3B30, header bar #0B2E6B, F-keys #FFD400 with black text.
+  Monospace, 11–12px, tabular numbers, uppercase labels. No rounded corners, shadows, gradients or emoji.
+- Command line `<GO>` with autocomplete and history, an F-key row, a ticker tape, NYSE/TSX status,
+  and a status bar.
+- Panels: MAIN, MKT, `<TICKER> US|CN`, PORT, TRD, STRAT, BT, RISK, LOG, RPT, CFG, HELP.
+- Mobile (<768px): a single column, the command bar kept, tables scroll horizontally.
+
+## Timeline (2026)
+- Dec 10–11 build · Dec 12–13 Day 0 research · Dec 14–18 live (Dec 18 = triple-witching/rebalance)
+  · Dec 19 verdict. Don't start during Dec 21–Jan 1 without telling Kai.
+
+## Working style
+- Short milestone summaries. When Kai must act, give a numbered checklist with exact clicks, then stop.
+- Small, logical commits; push often to `origin`. Tests must be green before any deploy.
+- Commands: `make dev`, `make test`, `make research`, `make trade-dry`.
