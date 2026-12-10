@@ -1,0 +1,1156 @@
+# Trading universe (SPEC §7.1). Verified on day 0 by jobs/research_run.py (universe check):
+# a symbol must still trade, have usable data and a price above $5 / C$5, or it is deactivated
+# with the reason logged. `exchange: US` covers NYSE/Nasdaq/NYSE Arca listings (all routed via Alpaca).
+# `symbol` is our internal id (TSX names keep the Yahoo `.TO` suffix so ids never collide with the
+# NYSE interlisted line, e.g. RY vs RY.TO). Spreads are measured from quotes, not stored here.
+instruments:
+- symbol: SPY
+  yahoo: SPY
+  name: SPDR S&P 500
+  exchange: US
+  currency: USD
+  sector: Broad US
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: QQQ
+  yahoo: QQQ
+  name: Invesco QQQ
+  exchange: US
+  currency: USD
+  sector: Broad US
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: IWM
+  yahoo: IWM
+  name: iShares Russell 2000
+  exchange: US
+  currency: USD
+  sector: Broad US
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: DIA
+  yahoo: DIA
+  name: SPDR Dow Jones
+  exchange: US
+  currency: USD
+  sector: Broad US
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLK
+  yahoo: XLK
+  name: Technology Select SPDR
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLF
+  yahoo: XLF
+  name: Financial Select SPDR
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLE
+  yahoo: XLE
+  name: Energy Select SPDR
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLV
+  yahoo: XLV
+  name: Health Care Select SPDR
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLY
+  yahoo: XLY
+  name: Consumer Discretionary SPDR
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLP
+  yahoo: XLP
+  name: Consumer Staples SPDR
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLI
+  yahoo: XLI
+  name: Industrial Select SPDR
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLU
+  yahoo: XLU
+  name: Utilities Select SPDR
+  exchange: US
+  currency: USD
+  sector: Utilities
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLB
+  yahoo: XLB
+  name: Materials Select SPDR
+  exchange: US
+  currency: USD
+  sector: Materials
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLRE
+  yahoo: XLRE
+  name: Real Estate Select SPDR
+  exchange: US
+  currency: USD
+  sector: Real Estate
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: XLC
+  yahoo: XLC
+  name: Communication Services SPDR
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: SMH
+  yahoo: SMH
+  name: VanEck Semiconductor
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: TLT
+  yahoo: TLT
+  name: iShares 20+Y Treasury
+  exchange: US
+  currency: USD
+  sector: Govt Bonds
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: IEF
+  yahoo: IEF
+  name: iShares 7-10Y Treasury
+  exchange: US
+  currency: USD
+  sector: Govt Bonds
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: SHY
+  yahoo: SHY
+  name: iShares 1-3Y Treasury
+  exchange: US
+  currency: USD
+  sector: Govt Bonds
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: LQD
+  yahoo: LQD
+  name: iShares IG Corporate
+  exchange: US
+  currency: USD
+  sector: Credit
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: HYG
+  yahoo: HYG
+  name: iShares High Yield
+  exchange: US
+  currency: USD
+  sector: Credit
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: GLD
+  yahoo: GLD
+  name: SPDR Gold
+  exchange: US
+  currency: USD
+  sector: Precious Metals
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: SLV
+  yahoo: SLV
+  name: iShares Silver
+  exchange: US
+  currency: USD
+  sector: Precious Metals
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: USO
+  yahoo: USO
+  name: US Oil Fund
+  exchange: US
+  currency: USD
+  sector: Energy Commodity
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: UUP
+  yahoo: UUP
+  name: Invesco DB USD Bullish
+  exchange: US
+  currency: USD
+  sector: Currency
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: EFA
+  yahoo: EFA
+  name: iShares MSCI EAFE
+  exchange: US
+  currency: USD
+  sector: International
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: EEM
+  yahoo: EEM
+  name: iShares MSCI Emerging
+  exchange: US
+  currency: USD
+  sector: International
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: EWC
+  yahoo: EWC
+  name: iShares MSCI Canada
+  exchange: US
+  currency: USD
+  sector: Broad Canada
+  asset_type: etf
+  market: US
+  group: us_etf
+  interlisted_pair: null
+- symbol: AAPL
+  yahoo: AAPL
+  name: Apple
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MSFT
+  yahoo: MSFT
+  name: Microsoft
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: NVDA
+  yahoo: NVDA
+  name: NVIDIA
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: AMZN
+  yahoo: AMZN
+  name: Amazon
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: GOOGL
+  yahoo: GOOGL
+  name: Alphabet A
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: META
+  yahoo: META
+  name: Meta Platforms
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: TSLA
+  yahoo: TSLA
+  name: Tesla
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: AVGO
+  yahoo: AVGO
+  name: Broadcom
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: JPM
+  yahoo: JPM
+  name: JPMorgan Chase
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: V
+  yahoo: V
+  name: Visa
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MA
+  yahoo: MA
+  name: Mastercard
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: UNH
+  yahoo: UNH
+  name: UnitedHealth
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: XOM
+  yahoo: XOM
+  name: Exxon Mobil
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: CVX
+  yahoo: CVX
+  name: Chevron
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: LLY
+  yahoo: LLY
+  name: Eli Lilly
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: COST
+  yahoo: COST
+  name: Costco
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: HD
+  yahoo: HD
+  name: Home Depot
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: PG
+  yahoo: PG
+  name: Procter & Gamble
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: JNJ
+  yahoo: JNJ
+  name: Johnson & Johnson
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: BAC
+  yahoo: BAC
+  name: Bank of America
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: WMT
+  yahoo: WMT
+  name: Walmart
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: NFLX
+  yahoo: NFLX
+  name: Netflix
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: AMD
+  yahoo: AMD
+  name: Advanced Micro Devices
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: CRM
+  yahoo: CRM
+  name: Salesforce
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: ORCL
+  yahoo: ORCL
+  name: Oracle
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: KO
+  yahoo: KO
+  name: Coca-Cola
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: PEP
+  yahoo: PEP
+  name: PepsiCo
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MRK
+  yahoo: MRK
+  name: Merck
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: ABBV
+  yahoo: ABBV
+  name: AbbVie
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: ADBE
+  yahoo: ADBE
+  name: Adobe
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: RY
+  yahoo: RY
+  name: Royal Bank of Canada
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: RY.TO
+- symbol: TD
+  yahoo: TD
+  name: Toronto-Dominion Bank
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: TD.TO
+- symbol: SHOP
+  yahoo: SHOP
+  name: Shopify
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: SHOP.TO
+- symbol: ENB
+  yahoo: ENB
+  name: Enbridge
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: ENB.TO
+- symbol: CNQ
+  yahoo: CNQ
+  name: Canadian Natural Resources
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: CNQ.TO
+- symbol: SU
+  yahoo: SU
+  name: Suncor Energy
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: SU.TO
+- symbol: CP
+  yahoo: CP
+  name: Canadian Pacific Kansas City
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: CP.TO
+- symbol: CNI
+  yahoo: CNI
+  name: Canadian National Railway
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: CNR.TO
+- symbol: BMO
+  yahoo: BMO
+  name: Bank of Montreal
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: BMO.TO
+- symbol: BNS
+  yahoo: BNS
+  name: Bank of Nova Scotia
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: BNS.TO
+- symbol: TRP
+  yahoo: TRP
+  name: TC Energy
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: TRP.TO
+- symbol: BN
+  yahoo: BN
+  name: Brookfield Corp
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: BN.TO
+- symbol: MFC
+  yahoo: MFC
+  name: Manulife Financial
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: MFC.TO
+- symbol: XIU.TO
+  yahoo: XIU.TO
+  name: iShares S&P/TSX 60
+  exchange: TSX
+  currency: CAD
+  sector: Broad Canada
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: XIC.TO
+  yahoo: XIC.TO
+  name: iShares S&P/TSX Capped Composite
+  exchange: TSX
+  currency: CAD
+  sector: Broad Canada
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: ZEB.TO
+  yahoo: ZEB.TO
+  name: BMO Equal Weight Banks
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: XFN.TO
+  yahoo: XFN.TO
+  name: iShares S&P/TSX Capped Financials
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: XEG.TO
+  yahoo: XEG.TO
+  name: iShares S&P/TSX Capped Energy
+  exchange: TSX
+  currency: CAD
+  sector: Energy
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: XGD.TO
+  yahoo: XGD.TO
+  name: iShares S&P/TSX Global Gold
+  exchange: TSX
+  currency: CAD
+  sector: Materials
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: XRE.TO
+  yahoo: XRE.TO
+  name: iShares S&P/TSX Capped REIT
+  exchange: TSX
+  currency: CAD
+  sector: Real Estate
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: ZAG.TO
+  yahoo: ZAG.TO
+  name: BMO Aggregate Bond
+  exchange: TSX
+  currency: CAD
+  sector: CA Bonds
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: ZCN.TO
+  yahoo: ZCN.TO
+  name: BMO S&P/TSX Capped Composite
+  exchange: TSX
+  currency: CAD
+  sector: Broad Canada
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: VFV.TO
+  yahoo: VFV.TO
+  name: Vanguard S&P 500 (CAD)
+  exchange: TSX
+  currency: CAD
+  sector: Broad US
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: HXT.TO
+  yahoo: HXT.TO
+  name: Global X S&P/TSX 60
+  exchange: TSX
+  currency: CAD
+  sector: Broad Canada
+  asset_type: etf
+  market: CA
+  group: ca_etf
+  interlisted_pair: null
+- symbol: RY.TO
+  yahoo: RY.TO
+  name: Royal Bank of Canada
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: RY
+- symbol: TD.TO
+  yahoo: TD.TO
+  name: Toronto-Dominion Bank
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: TD
+- symbol: BNS.TO
+  yahoo: BNS.TO
+  name: Bank of Nova Scotia
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: BNS
+- symbol: BMO.TO
+  yahoo: BMO.TO
+  name: Bank of Montreal
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: BMO
+- symbol: CM.TO
+  yahoo: CM.TO
+  name: CIBC
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: NA.TO
+  yahoo: NA.TO
+  name: National Bank of Canada
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: SHOP.TO
+  yahoo: SHOP.TO
+  name: Shopify
+  exchange: TSX
+  currency: CAD
+  sector: Information Technology
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: SHOP
+- symbol: CSU.TO
+  yahoo: CSU.TO
+  name: Constellation Software
+  exchange: TSX
+  currency: CAD
+  sector: Information Technology
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: ENB.TO
+  yahoo: ENB.TO
+  name: Enbridge
+  exchange: TSX
+  currency: CAD
+  sector: Energy
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: ENB
+- symbol: TRP.TO
+  yahoo: TRP.TO
+  name: TC Energy
+  exchange: TSX
+  currency: CAD
+  sector: Energy
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: TRP
+- symbol: CNQ.TO
+  yahoo: CNQ.TO
+  name: Canadian Natural Resources
+  exchange: TSX
+  currency: CAD
+  sector: Energy
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: CNQ
+- symbol: SU.TO
+  yahoo: SU.TO
+  name: Suncor Energy
+  exchange: TSX
+  currency: CAD
+  sector: Energy
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: SU
+- symbol: CVE.TO
+  yahoo: CVE.TO
+  name: Cenovus Energy
+  exchange: TSX
+  currency: CAD
+  sector: Energy
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: IMO.TO
+  yahoo: IMO.TO
+  name: Imperial Oil
+  exchange: TSX
+  currency: CAD
+  sector: Energy
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: CP.TO
+  yahoo: CP.TO
+  name: Canadian Pacific Kansas City
+  exchange: TSX
+  currency: CAD
+  sector: Industrials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: CP
+- symbol: CNR.TO
+  yahoo: CNR.TO
+  name: Canadian National Railway
+  exchange: TSX
+  currency: CAD
+  sector: Industrials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: CNI
+- symbol: ATD.TO
+  yahoo: ATD.TO
+  name: Alimentation Couche-Tard
+  exchange: TSX
+  currency: CAD
+  sector: Consumer Staples
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: WCN.TO
+  yahoo: WCN.TO
+  name: Waste Connections
+  exchange: TSX
+  currency: CAD
+  sector: Industrials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: NTR.TO
+  yahoo: NTR.TO
+  name: Nutrien
+  exchange: TSX
+  currency: CAD
+  sector: Materials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: BN.TO
+  yahoo: BN.TO
+  name: Brookfield Corp
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: BN
+- symbol: MFC.TO
+  yahoo: MFC.TO
+  name: Manulife Financial
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: MFC
+- symbol: SLF.TO
+  yahoo: SLF.TO
+  name: Sun Life Financial
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: GWO.TO
+  yahoo: GWO.TO
+  name: Great-West Lifeco
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: POW.TO
+  yahoo: POW.TO
+  name: Power Corp of Canada
+  exchange: TSX
+  currency: CAD
+  sector: Financials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: L.TO
+  yahoo: L.TO
+  name: Loblaw
+  exchange: TSX
+  currency: CAD
+  sector: Consumer Staples
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: DOL.TO
+  yahoo: DOL.TO
+  name: Dollarama
+  exchange: TSX
+  currency: CAD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: FTS.TO
+  yahoo: FTS.TO
+  name: Fortis
+  exchange: TSX
+  currency: CAD
+  sector: Utilities
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: EMA.TO
+  yahoo: EMA.TO
+  name: Emera
+  exchange: TSX
+  currency: CAD
+  sector: Utilities
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: AEM.TO
+  yahoo: AEM.TO
+  name: Agnico Eagle Mines
+  exchange: TSX
+  currency: CAD
+  sector: Materials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: WPM.TO
+  yahoo: WPM.TO
+  name: Wheaton Precious Metals
+  exchange: TSX
+  currency: CAD
+  sector: Materials
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: T.TO
+  yahoo: T.TO
+  name: TELUS
+  exchange: TSX
+  currency: CAD
+  sector: Communication Services
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: BCE.TO
+  yahoo: BCE.TO
+  name: BCE Inc
+  exchange: TSX
+  currency: CAD
+  sector: Communication Services
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null
+- symbol: GIB-A.TO
+  yahoo: GIB-A.TO
+  name: CGI Inc (Class A)
+  exchange: TSX
+  currency: CAD
+  sector: Information Technology
+  asset_type: stock
+  market: CA
+  group: ca_stock
+  interlisted_pair: null

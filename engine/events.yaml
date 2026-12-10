@@ -1,0 +1,156 @@
+# Known macro / market events (SPEC §7.2). Maintained by hand. Every date is checked against an
+# official source, cited in `source`. `verified: false` means it could not be confirmed. The engine
+# still shows such events but labels them UNVERIFIED and never trades around them.
+# Times are America/Toronto (ET). Checked 2026-12-10.
+
+events:
+  # ---- United States --------------------------------------------------------------------------
+  - date: "2026-12-09"
+    time: "14:00"
+    name: "FOMC rate decision (with SEP)"
+    country: US
+    category: central_bank
+    verified: true
+    source: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+  - date: "2026-12-10"
+    time: "08:30"
+    name: "US CPI (Nov 2026)"
+    country: US
+    category: inflation
+    verified: true
+    source: "https://www.bls.gov/schedule/news_release/cpi.htm"
+  - date: "2026-12-15"
+    time: "08:30"
+    name: "US PPI (Nov 2026)"
+    country: US
+    category: inflation
+    verified: true
+    source: "https://www.bls.gov/schedule/news_release/ppi.htm"
+  - date: "2026-12-18"
+    time: "16:00"
+    name: "Quarterly options/futures expiry (third Friday) + S&P index rebalance reference close"
+    country: US
+    category: expiry
+    verified: true
+    note: >-
+      Dec 2026 Fridays are 4, 11, 18, 25, so the third Friday is Dec 18. S&P rebalances after the close of
+      the third Friday; Dec 2026 changes (e.g. LNG added to the S&P 500) take effect before the open
+      Mon Dec 21. Expect heavy closing-auction volume and imbalances; watch risk limits this day.
+    source: "https://press.spglobal.com/2026-12-04-Cheniere-Energy-and-Roivant-Sciences-Set-to-Join-S-P-500-Others-to-Join-S-P-MidCap-400-and-S-P-SmallCap-600"
+  - date: "2026-12-30"
+    time: "14:00"
+    name: "FOMC minutes (Dec 8-9 meeting)"
+    country: US
+    category: central_bank
+    verified: false
+    note: "Minutes are released 3 weeks after the decision; exact date to be confirmed on the Fed calendar."
+    source: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+  - date: "2027-01-08"
+    time: "08:30"
+    name: "US Employment Situation / NFP (Dec 2026)"
+    country: US
+    category: employment
+    verified: true
+    source: "https://www.bls.gov/schedule/news_release/empsit.htm"
+  - date: "2027-01-13"
+    time: "08:30"
+    name: "US CPI (Dec 2026)"
+    country: US
+    category: inflation
+    verified: true
+    source: "https://www.bls.gov/schedule/news_release/cpi.htm"
+  - date: "2027-01-15"
+    time: "16:00"
+    name: "Monthly options expiry (third Friday)"
+    country: US
+    category: expiry
+    verified: true
+    note: "Jan 2027 Fridays: 1, 8, 15, so the third Friday is Jan 15 (calendar arithmetic)."
+    source: "calendar arithmetic"
+  - date: "2027-01-27"
+    time: "14:00"
+    name: "FOMC rate decision"
+    country: US
+    category: central_bank
+    verified: true
+    source: "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm"
+
+  # ---- Canada ---------------------------------------------------------------------------------
+  - date: "2026-12-09"
+    time: "09:45"
+    name: "Bank of Canada rate decision (+25bp to 2.75%)"
+    country: CA
+    category: central_bank
+    verified: true
+    source: "https://www.bankofcanada.ca/2026/12/fad-press-release-2026-12-09/"
+  - date: "2026-12-14"
+    time: "08:30"
+    name: "Canada CPI (Nov 2026)"
+    country: CA
+    category: inflation
+    verified: true
+    note: "Day 1 of the live test."
+    source: "https://www150.statcan.gc.ca/n1/daily-quotidien/261116/dq261116a-eng.htm"
+  - date: "2026-12-18"
+    time: "16:00"
+    name: "TSX quarterly index review effective after close (third Friday)"
+    country: CA
+    category: expiry
+    verified: false
+    note: "S&P/TSX indices follow the same third-Friday quarterly schedule as the US; not separately confirmed."
+    source: "https://www.spglobal.com/spdji/en/"
+  - date: "2026-12-23"
+    time: "08:30"
+    name: "Canada SEPH payroll employment (Oct 2026)"
+    country: CA
+    category: employment
+    verified: true
+    source: "https://www150.statcan.gc.ca/n1/dai-quo/cal1-eng.htm"
+  - date: "2027-01-08"
+    time: "08:30"
+    name: "Canada Labour Force Survey (Dec 2026)"
+    country: CA
+    category: employment
+    verified: true
+    source: "https://www150.statcan.gc.ca/n1/daily-quotidien/261204/dq261204a-eng.htm"
+  - date: "2027-01-18"
+    time: "08:30"
+    name: "Canada CPI (Dec 2026)"
+    country: CA
+    category: inflation
+    verified: true
+    source: "https://www150.statcan.gc.ca/n1/dai-quo/cal1-eng.htm"
+  - date: "2027-01-27"
+    time: "09:45"
+    name: "Bank of Canada rate decision + MPR"
+    country: CA
+    category: central_bank
+    verified: true
+    source: "https://www.bankofcanada.ca/2026/07/bank-canada-publishes-2027-schedule-policy-interest-rate-announcements-other-major-publications/"
+
+  # ---- Market structure -----------------------------------------------------------------------
+  - date: "2026-12-24"
+    time: "13:00"
+    name: "NYSE and TSX early close (13:00 ET)"
+    country: BOTH
+    category: market_hours
+    verified: true
+    source: "exchange_calendars XNYS/XTSE early_closes (verified in code, see tests/test_calendars.py)"
+  - date: "2026-12-25"
+    name: "Christmas: NYSE and TSX closed"
+    country: BOTH
+    category: market_hours
+    verified: true
+    source: "exchange_calendars"
+  - date: "2026-12-28"
+    name: "Boxing Day (observed): TSX closed, NYSE open"
+    country: CA
+    category: market_hours
+    verified: true
+    source: "exchange_calendars XTSE (Dec 26 falls on a Saturday)"
+  - date: "2027-01-01"
+    name: "New Year's Day: NYSE and TSX closed"
+    country: BOTH
+    category: market_hours
+    verified: true
+    source: "exchange_calendars"

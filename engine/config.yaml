@@ -1,0 +1,163 @@
+# MODIV QUANT TERMINAL: every tunable lives here (SPEC §16: nothing hardcoded).
+# Changing a value changes behaviour on the next run; no code edits needed.
+
+capital:
+  starting_usd: 100000          # D-003: Kai raised this from the spec's $10k
+  equity_check_tolerance: 0.01  # first run: Alpaca equity must be within ±1% of starting_usd
+
+alpaca:
+  # SAFETY: the engine refuses to start if this is anything other than the paper endpoint.
+  paper_base_url: "https://paper-api.alpaca.markets"
+  data_base_url: "https://data.alpaca.markets"
+  live_feed: "iex"              # paper-only accounts get IEX for live data
+  history_feed: "sip"           # free plan serves SIP history older than 15 minutes
+  sip_min_age_minutes: 16
+  opg_submit_cutoff_et: "09:25" # Alpaca rejects opg after 09:28 ET (3-min safety margin)
+  cls_submit_cutoff_et: "15:45" # Alpaca rejects cls after 15:50 ET
+  fill_poll_seconds: 60
+  limit_buffer_bps: 15          # marketable limit = last ± 15 bps
+
+sleeves:
+  us_target: 0.70
+  ca_target: 0.30
+  ca_min: 0.00
+  ca_max: 0.40
+  rebalance_min_days: 7         # sleeve rebalancing at most once a week
+  rebalance_threshold: 0.05     # only move capital if the target differs by >5 pts
+
+fx:
+  cost_pct: 0.015               # retail bank/broker FX spread on sleeve transfers
+  norbert_gambit_pct: 0.001     # comparison: Norbert's Gambit spread
+  norbert_gambit_commissions_usd: 9.90  # two legs at $4.95, for the verdict comparison
+  source_priority: ["boc", "yfinance"]   # BoC Valet official rate first, CAD=X fallback
+
+data:
+  history_start: "2010-01-01"
+  intraday_history_start: "2018-01-01"   # US 15-min SIP history depth used for intraday research
+  cache_dir: ".cache"
+  staleness_minutes_live: 30    # a live quote older than this can't trade (US)
+  staleness_minutes_live_ca: 35 # yfinance TSX quotes may lag ~15-20 min; delayed beyond this = block
+  delayed_threshold_minutes: 5  # quotes older than this are labelled DELAYED
+  daily_bar_max_age_days: 4     # latest daily bar older than this (calendar days) = stale symbol
+  crosscheck_tolerance: 0.005   # yfinance vs Alpaca daily close disagreement > 0.5% → data-quality event
+  min_price: 5.0                # day-0 universe filter ($5 or C$5)
+  fred_series: ["DGS10", "DGS2", "T10Y2Y", "DFF", "CPIAUCSL", "UNRATE", "BAMLH0A0HYM2"]
+  boc_series:                   # Bank of Canada Valet series ids
+    usdcad: "FXUSDCAD"
+    policy_rate: "V39079"       # target for the overnight rate
+    goc_2y: "BD.CDN.2YR.DQ.YLD"
+    goc_5y: "BD.CDN.5YR.DQ.YLD"
+    goc_10y: "BD.CDN.10YR.DQ.YLD"
+    goc_long: "BD.CDN.LONG.DQ.YLD"
+
+monitor:
+  us_indices: ["^GSPC", "^IXIC", "^DJI", "^RUT"]
+  ca_indices: ["^GSPTSE"]
+  vol: ["^VIX", "^VIX3M"]
+  futures: ["ES=F", "NQ=F", "YM=F", "RTY=F"]
+  commodities: ["CL=F", "BZ=F", "NG=F", "GC=F", "SI=F", "HG=F"]
+  rates: ["^IRX", "^FVX", "^TNX", "^TYX"]
+  fx: ["CAD=X", "DX-Y.NYB", "EURUSD=X", "JPY=X"]
+  ticker_tape: ["^GSPC", "^IXIC", "^GSPTSE", "ES=F", "CAD=X", "^VIX", "^TNX", "CL=F", "GC=F"]
+
+costs:
+  us:
+    commission_per_trade: 0.0
+    min_slippage_bps: 5.0
+    impact_threshold_participation: 0.01   # impact applies above 1% of avg 15-min volume
+    impact_eta: 0.10                       # sqrt-impact coefficient: eta * sigma_daily * sqrt(participation)
+  ca:
+    commission_per_trade: 0.0
+    commission_scenario: 4.95              # alternative scenario reported in the verdict
+    min_slippage_bps: 8.0
+    delayed_extra_bps: 5.0                 # extra slippage when filling on delayed quotes
+    impact_threshold_participation: 0.01
+    impact_eta: 0.10
+  stress_multiplier: 2.0                   # every strategy is re-run at 2x costs → FRAGILE flag
+  default_spread_bps:                      # used until day-0 quote sampling measures real spreads
+    us_etf: 2.0
+    us_stock: 3.0
+    ca_etf: 8.0
+    ca_stock: 10.0
+
+validation:
+  train_years: 3
+  test_months: 6
+  oos_start: "2018-01-01"       # first OOS test window (so OOS covers 2020 crash and 2022 bear)
+  search_end: "2017-12-31"      # genetic search fitness uses only data up to here
+  purge_days: 5                 # label horizon for the weekly ML ranker
+  embargo_days: 5
+  pbo_blocks: 16                # CSCV S
+  bootstrap_samples: 5000
+  bootstrap_block: 5            # stationary block bootstrap mean block length (days)
+  promotion:
+    min_oos_sharpe: 1.0
+    min_dsr: 0.95
+    max_pbo: 0.30
+    max_drawdown: 0.15
+    min_oos_trades: 40
+    must_profit_at_stress_costs: true
+    max_corr_with_live: 0.70
+
+generator:
+  max_variants_per_night: 300
+  deep_run_multiplier: 1.0      # Saturday deep run can raise this (still capped by the 300 budget)
+  population: 60
+  generations: 5
+  mutation_rate: 0.35
+  crossover_rate: 0.5
+  diversity_penalty: 0.25       # fitness penalty × max |corr| with already-accepted variants
+  optuna_trials_per_family: 20
+  seed: 20261210
+
+allocator:
+  max_live: 6
+  max_weight_per_strategy: 0.30
+  vol_lookback_days: 63
+  regime_scale:                 # exposure multiplier by regime label
+    RISK-ON: 1.0
+    NEUTRAL: 0.75
+    RISK-OFF: 0.4
+  demote_drawdown: 0.10         # live strategy drawdown that triggers demotion
+  demote_zscore: -2.0           # live cum P&L z-score vs backtest expectation
+  promote_shadow_min_days: 2    # shadow track record needed before "not contradicting" counts
+  baseline_if_none_pass: true   # if nothing passes, run the inverse-vol baseline so capital isn't idle (logged)
+
+risk:
+  allow_short_us: false
+  max_gross_per_sleeve: 1.00
+  max_single_stock: 0.15
+  max_single_etf: 0.25
+  max_sector: 0.30
+  daily_loss_kill: -0.03
+  weekly_loss_kill: -0.07
+  earnings_blackout: true
+  earnings_blackout_days: 2     # no new short-horizon single-stock entries within ±2 trading days
+  short_horizon_max_days: 10    # strategies with expected hold ≤ this count as short-horizon
+  min_order_usd: 100            # skip dust orders
+  max_orders_per_run: 80
+
+regime:
+  ma_days: 200
+  vix_risk_off: 25.0
+  vix_risk_on: 18.0
+  vix_term_backwardation: 1.0   # VIX/VIX3M > 1 = stress
+  realized_vol_days: 20
+  realized_vol_risk_off: 0.25   # annualized SPY realized vol
+  credit_ma_days: 50            # HYG/IEF ratio vs its 50-day MA
+
+schedule:
+  timezone: "America/Toronto"
+  trade_cron_utc: "7,22,37,52 13-21 * * 1-5"
+  research_cron_utc: ["13 22 * * 1-5", "13 15 * * 6"]
+  intraday_flat_by_et: "15:45"  # intraday strategies flatten at the first run at/after this time
+  heartbeat_stale_minutes: 20
+
+actions:
+  monthly_budget_minutes: 2000
+  target_minutes: 1500
+  research_depth_floor: 0.25    # never cut research below 25% of normal depth
+
+test_window:                    # defaults only: the live values are in the DB `settings` table
+  start_date: "2026-12-14"
+  trading_days: 5
