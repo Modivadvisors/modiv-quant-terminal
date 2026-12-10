@@ -1,7 +1,7 @@
 # MODIV QUANT TERMINAL
 
 A systematic **paper-trading** research engine for US and Canadian (TSX) equities, with a
-terminal-style dashboard. It starts with $10,000 USD of paper capital, runs a Day 0 research pass
+terminal-style dashboard. It starts with $100,000 USD of paper capital, runs a Day 0 research pass
 (backtests plus engine-generated strategy variants under strict validation), paper-trades the
 survivors for one week, then produces a statistically honest verdict.
 

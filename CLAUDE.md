@@ -6,7 +6,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 ## What this is
 - A **paper-trading** quant experiment for Kai (Queen's Commerce, timezone America/Toronto) and an
   interview portfolio piece. Every number must be explainable; every trade carries a written reason.
-- $10,000 USD paper book: **US sleeve 70%** (Alpaca paper) / **CA sleeve 30%** (internal TSX sim).
+- **$100,000 USD** paper book (changed from the spec's $10k, see D-003): **US sleeve 70%** (Alpaca paper) / **CA sleeve 30%** (internal TSX sim).
 - Day 0 research picks strategies; then 5 live paper sessions; then a template-generated verdict.
 - A separate project from AXIOM. Never touch AXIOM.
 - **Pure quant: no LLM anywhere in the trading loop or the reports.** Statistical ML (LightGBM) is
@@ -15,7 +15,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 ## Absolute rules (never break)
 1. **No real money, ever.** No live-trading path, no "live mode" flag. The engine refuses to start
    unless the Alpaca base URL is exactly `https://paper-api.alpaca.markets` (unit tested).
-2. On the first run, assert Alpaca equity ≈ $10,000 (±1%); otherwise stop and tell Kai.
+2. On the first run, assert Alpaca equity ≈ $100,000 (±1%); otherwise stop and tell Kai.
 3. **Never print, log, or commit secrets.** `.env` is gitignored; `.env.example` is committed.
 4. Don't invent API behavior. Check current docs (Alpaca, yfinance, BoC Valet, FRED, GitHub
    Actions, Vercel, Supabase) and record what you checked in `research/NOTES.md`.
