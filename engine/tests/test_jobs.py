@@ -8,7 +8,7 @@ import pytest
 from test_strategies import real_meta_market
 
 import jobs.market_snapshot as snap
-from jobs import kill, trade_run
+from jobs import kill, research_run, trade_run
 from jobs.common import finish, make_ctx
 from jobs.fakes import FakeAlpaca
 from jobs.trade_run import Deps, SafetyStop
@@ -32,7 +32,10 @@ def panel():
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
+    """Tests never touch the network, even when a developer's .env holds real Alpaca keys: no live
+    monitor snapshot and no 15-minute bar download (CI has no keys, so local runs must match it)."""
     monkeypatch.setattr(snap, "monitor_snapshot", lambda ctx: 0)
+    monkeypatch.setattr(research_run, "load_bars15", lambda ctx, refresh=True: None)
 
 
 def _baseline():
@@ -224,7 +227,10 @@ def test_research_run_stores_and_reviews(panel, monkeypatch):
     # the strategies research stored can be traded by the next trade run
     w = World(panel)
     _, tr = _run(db, w, "2026-12-14 15:07")
-    assert tr["status"] == "ok" and tr["live"] >= 1 and tr["shadow"] >= 1
+    # shadow seats go only to screen passes (D-033), so how many there are depends on the synthetic data;
+    # the trade run must simulate exactly the seats the review assigned
+    n_shadow = sum(v == "shadow" for v in status.values())
+    assert tr["status"] == "ok" and tr["live"] >= 1 and tr["shadow"] == n_shadow
     md_, m = build_daily_report(_ctx(db, "2026-12-14 21:30"))
     assert m["orders"] > 0 and "## Trading" in md_
 

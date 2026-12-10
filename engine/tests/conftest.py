@@ -50,6 +50,17 @@ def make_market(n_days: int = 900, symbols: list[str] | None = None, seed: int =
     return MarketData(open_, high, low, close, volume, close.copy(), meta, aux, macro)
 
 
+CREDENTIALS = ("ALPACA_KEY", "ALPACA_SECRET", "SUPABASE_URL", "SUPABASE_SERVICE_KEY", "FRED_API_KEY")
+
+
+@pytest.fixture(autouse=True)
+def no_credentials(monkeypatch):
+    """Every test runs as CI does, with no credentials, even if a developer's .env holds real keys.
+    Empty strings (not deletion) because the .env loader only fills variables that are unset."""
+    for k in CREDENTIALS:
+        monkeypatch.setenv(k, "")
+
+
 @pytest.fixture
 def market() -> MarketData:
     return make_market()
