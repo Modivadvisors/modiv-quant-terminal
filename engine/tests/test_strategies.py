@@ -14,8 +14,8 @@ from quant.config import load_config, load_universe
 from quant.data.panel import MarketData
 from quant.features.primitives import REGISTRY, FeatureStore
 from quant.features.regime import regime_components, regime_labels
-from quant.research.evaluate import Candidate, evaluate, select_live
-from quant.research.generator import (
+from quant.generator.evaluate import Candidate, evaluate, select_live
+from quant.generator.generator import (
     TrialLog,
     describe_genome,
     genetic_search,

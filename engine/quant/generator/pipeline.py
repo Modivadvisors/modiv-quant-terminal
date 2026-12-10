@@ -24,8 +24,8 @@ from quant.backtest.costs import CostModel
 from quant.backtest.engine import run_backtest
 from quant.data.panel import MarketData
 from quant.features.primitives import FeatureStore
-from quant.research.evaluate import Candidate, evaluate, select_live
-from quant.research.generator import Trial, TrialLog, genetic_search, optuna_family
+from quant.generator.evaluate import Candidate, evaluate, select_live
+from quant.generator.generator import Trial, TrialLog, genetic_search, optuna_family
 from quant.strategies.base import Strategy
 from quant.strategies.intraday import INTRADAY_FAMILIES, IntradayStrategy, base_intraday
 from quant.strategies.library import FAMILIES, base_strategies

@@ -47,3 +47,32 @@ Format: **D-NNN (date): decision.** Reason.
   costs remove. They stay in the library as documented negative results rather than being tuned to a
   lower cost assumption.
 - **D-013 (2026-12-10): The LightGBM ranker uses LightGBM's native API**, so scikit-learn is not a dependency.
+- **D-014 (2026-12-10): Broad-market, bond, credit, international and currency ETFs are exempt from the 30%
+  sector cap** (`risk.sector_cap_exempt`). They aren't sectors, and capping SPY or XIU.TO as a "sector"
+  would block the inverse-vol baseline. They still face the 25% single-ETF cap and the sleeve gross limit.
+- **D-015 (2026-12-10): Per-strategy virtual books start at zero cash, so a book's value is its P&L.**
+  A strategy's capital is its allocator weight × consolidated equity, recomputed every run; its book
+  records only the shares it actually received (netted fills split back largest-remainder) and the cash
+  those fills cost. Live US books are reconciled to Alpaca at the start of every run (Alpaca wins; any
+  difference goes to the largest holder or an `UNATTRIBUTED` book and is logged, ERROR after 3 runs).
+  Shadow books trade a notional of `max_weight_per_strategy` × the book on live prices with modelled slippage.
+- **D-016 (2026-12-10): Trade-run ids are deterministic per 15-minute slot** (`T{YYYYMMDDHHMM}` floored).
+  A GitHub re-run of the same slot therefore produces the same client order ids, and Alpaca (or the
+  sim) returns the existing order instead of a second one.
+- **D-017 (2026-12-10): Open orders count as already held.** Each run adds the unfilled, unallocated part
+  of earlier runs' open orders (opg/cls auctions, TSX sim orders waiting for a later quote) to each
+  strategy's current position before netting, and pending buys reduce buying power. Without this, a
+  CA order waiting for the next delayed quote was re-ordered by the following run (caught by the
+  end-to-end test).
+- **D-018 (2026-12-10): TSX sim fills land on a later run.** yfinance `.TO` quotes are ~15 minutes
+  delayed, and a market-style sim order fills only on the first quote printed *after* the order, so a CA
+  order sent at 10:07 ET typically fills at the 10:37 run on the 10:21 quote. The fill records that
+  quote's price and timestamp. Pre-open, staleness is measured against the last session's close, so
+  opening-auction orders can be sized off yesterday's close.
+- **D-019 (2026-12-10): Pre-open trade runs only within 30 minutes of the open**
+  (`schedule.preopen_window_minutes`): the 09:07 and 09:22 ET slots in winter. Earlier cron slots exit
+  immediately, which keeps Actions minutes down. On early-close days the `cls` cutoff and the intraday
+  flat time move to close − 15 minutes.
+- **D-020 (2026-12-10): Two tables beyond the spec's list:** `virtual_books` (strategy, sleeve, state
+  JSON) and `sim_orders` (the TSX sim's order book). Both are needed because each Actions run is a fresh
+  process. The research code lives in `quant/generator/` to match the spec's layout.

@@ -1,0 +1,804 @@
+"""Trade run (SPEC §9.4): every ~15 minutes during market hours, from GitHub Actions.
+
+    python -m jobs.trade_run            # real: Alpaca paper + Supabase
+    python -m jobs.trade_run --dry      # real data, in-memory DB, simulated Alpaca (make trade-dry)
+
+Lifecycle: run row → market phase / kill state → account + first-run checks → quotes and pending
+fills → reconcile → completed-bar data → regime → signals (live + shadow) → allocator → risk →
+orders → fills → books, positions, equity, risk metrics, explanations → snapshot, heartbeat.
+Decisions use completed bars only, so a run delayed by up to 15 minutes makes the same decision.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from jobs.common import Ctx, finish, heartbeat, live_usdcad, make_ctx, settings
+from quant.allocator.allocator import book_targets, strategy_weights
+from quant.backtest.costs import build_cost_model
+from quant.calendars import get_calendar, last_completed_session
+from quant.data.panel import MarketData
+from quant.execution.alpaca_broker import make_client_order_id
+from quant.execution.orders import Phase, build_orders, desired_now, enforce_buying_power, market_phase
+from quant.execution.tsx_sim_broker import SimOrder, TSXSimBroker
+from quant.features.regime import regime_components, regime_labels
+from quant.ledger.ledger import SleeveLedger, VirtualBook, allocate_fill, net_targets
+from quant.risk.limits import evaluate_kill, in_earnings_blackout, stale_symbols, trading_allowed
+from quant.strategies.intraday import INTRADAY_SYMBOLS, IntradayStrategy
+from quant.strategies.registry import from_spec
+from quant.validation.metrics import max_drawdown, var_cvar_hist, vol_ann
+
+OPEN_STATUSES = {"new", "accepted", "pending_new", "partially_filled", "accepted_for_bidding", "held", "calculated"}
+
+
+class SafetyStop(RuntimeError):
+    """A hard safety condition: stop the run and tell Kai."""
+
+
+# ---- dependencies (real or fake) ---------------------------------------------------------------
+@dataclass
+class Deps:
+    alpaca: Any
+    panel: Any  # () -> MarketData
+    us_quotes: Any  # (symbols) -> DataFrame[last, quote_ts]
+    ca_quotes: Any  # (symbols) -> DataFrame[last, quote_ts]
+    bars15_today: Any  # (symbols, now) -> long DataFrame (regular-session 15m bars)
+    usdcad: Any  # () -> (rate, source)
+    earnings: Any = None  # (symbols) -> {symbol: [dates]}
+    ca_daily_official: Any = None  # (symbols) -> long DataFrame(date, symbol, open, close)
+
+
+def real_deps(ctx: Ctx, dry: bool) -> Deps:
+    from quant.data import yahoo
+    from quant.data.alpaca_data import AlpacaData
+    from quant.data.panel import build_daily_panel
+    from quant.strategies.intraday import _regular_session
+
+    sec = ctx.secrets
+    data = AlpacaData(sec.alpaca_key, sec.alpaca_secret)
+    if dry:
+        from jobs.fakes import FakeAlpaca
+
+        alpaca = FakeAlpaca(ctx.cfg["capital"]["starting_usd"])
+    else:
+        from quant.execution.alpaca_broker import AlpacaBroker
+
+        alpaca = AlpacaBroker(sec.alpaca_key, sec.alpaca_secret, sec.alpaca_base_url, log=ctx.log)
+
+    def panel():
+        return build_daily_panel(ctx.universe, ctx.cfg, fred_key=sec.fred_api_key or None, log=ctx.log)
+
+    def us_quotes(symbols):
+        q = _us_quotes(symbols)
+        if dry:  # the simulated broker fills day orders at the real last price
+            alpaca.prices.update({k: float(v) for k, v in q["last"].items() if pd.notna(v)})
+        return q
+
+    def _us_quotes(symbols):
+        s = data.snapshots(sorted(set(symbols)), feed=ctx.cfg["alpaca"]["live_feed"])
+        if s.empty:
+            return pd.DataFrame(columns=["last", "quote_ts"])
+        s["quote_ts"] = s["trade_ts"].fillna(s["quote_ts"])
+        return s[["last", "quote_ts", "prev_close", "day_volume"]].rename(columns={"day_volume": "volume"})
+
+    def ca_quotes(symbols):
+        q = yahoo.latest_quotes(sorted(set(symbols)))
+        return q
+
+    def bars15_today(symbols, now):
+        start = pd.Timestamp(now).tz_convert("America/New_York").normalize().tz_convert("UTC")
+        b = data.bars(symbols, "15Min", start, end=pd.Timestamp(now), feed=ctx.cfg["alpaca"]["live_feed"])
+        b = _regular_session(b)
+        # completed bars only: a bar starting at T is complete at T+15min
+        return b[b["ts"] + pd.Timedelta(minutes=15) <= pd.Timestamp(now)]
+
+    def usdcad():
+        return live_usdcad(ctx)
+
+    def earnings(symbols):
+        out = {}
+        for s in symbols:
+            out[s] = yahoo.earnings_dates(s)
+        return out
+
+    def ca_daily_official(symbols):
+        rows = []
+        try:
+            raw = yahoo.download_daily(sorted(set(symbols)), start=(pd.Timestamp.now() - pd.Timedelta(days=10)).strftime("%Y-%m-%d"))
+            o, c = raw["open"], raw["close_raw"]
+            # official open/close: unadjusted; open is adjusted by the same factor as close → undo it
+            fac = raw["close_raw"] / raw["close"]
+            for sym in o.columns:
+                for d in o.index:
+                    if pd.notna(c.at[d, sym]):
+                        rows.append({"date": d, "symbol": sym, "open": float(o.at[d, sym] * fac.at[d, sym]),
+                                     "close": float(c.at[d, sym])})
+        except Exception as exc:
+            ctx.log.warn("data", "TSX official daily prices unavailable", error=str(exc))
+        return pd.DataFrame(rows)
+
+    return Deps(alpaca, panel, us_quotes, ca_quotes, bars15_today, usdcad, earnings, ca_daily_official)
+
+
+# ---- helpers ----------------------------------------------------------------------------------------
+def completed_panel(md: MarketData, now: pd.Timestamp) -> MarketData:
+    """Drop bars that aren't complete yet: each market keeps rows up to its last completed session."""
+    lus, lca = last_completed_session("US", now), last_completed_session("CA", now)
+    cut = max(lus, lca)
+    m = md.until(cut)
+    for mkt, last in (("US", lus), ("CA", lca)):
+        cols = [s for s in m.market(mkt)]
+        late = m.dates > last
+        if late.any() and cols:
+            for f in ("open", "high", "low", "close", "volume", "close_raw"):
+                df = getattr(m, f)
+                df.loc[late, cols] = np.nan
+    m._px_cache.clear()
+    return m
+
+
+def load_status(db) -> dict[str, dict]:
+    return {r["strategy_id"]: r for r in db.select("strategy_status")}
+
+
+def load_books(db) -> dict[tuple[str, str], VirtualBook]:
+    out = {}
+    for r in db.select("virtual_books"):
+        b = VirtualBook.from_state(r["state"])
+        out[(b.strategy_id, b.sleeve)] = b
+    return out
+
+
+def save_books(db, books: dict[tuple[str, str], VirtualBook], now: pd.Timestamp) -> None:
+    db.upsert("virtual_books", [{"strategy_id": k[0], "sleeve": k[1], "state": b.state(), "updated_at": now}
+                                for k, b in books.items()], "strategy_id,sleeve")
+
+
+def pending_orders(db, broker: str) -> tuple[dict[str, dict[str, int]], float]:
+    """Open orders from earlier runs: strategy → {symbol: signed shares not yet filled/allocated},
+    plus the notional of pending buys (it is already committed, so it reduces buying power)."""
+    out: dict[str, dict[str, int]] = {}
+    buys = 0.0
+    for r in db.select("orders", eq={"broker": broker}):
+        if r.get("status") not in OPEN_STATUSES:
+            continue
+        done = {k: int(v) for k, v in (r.get("allocated") or {}).items()}
+        for sid, q in (r.get("parts") or {}).items():
+            left = int(q) - done.get(sid, 0)
+            if left:
+                out.setdefault(sid, {})[r["symbol"]] = out.get(sid, {}).get(r["symbol"], 0) + left
+        if r["side"] == "buy":
+            unfilled = int(r["qty"]) - int(float(r.get("filled_qty") or 0))
+            buys += max(unfilled, 0) * float(r.get("limit_price") or r.get("last_price") or 0) * (1.0 if r.get("limit_price") else 1.002)
+    return out, buys
+
+
+def _market_of(meta: pd.DataFrame, s: str) -> str:
+    return meta.at[s, "market"] if s in meta.index else ("CA" if s.endswith(".TO") else "US")
+
+
+@dataclass
+class RunState:
+    ledger: SleeveLedger
+    ca_pos: dict[str, dict]  # symbol → {qty, avg_cost}
+    books: dict[tuple[str, str], VirtualBook]
+    sim: TSXSimBroker
+    notes: list[str] = field(default_factory=list)
+
+
+def apply_ca_fill(state: RunState, o: SimOrder) -> None:
+    q = o.filled_qty if o.side == "buy" else -o.filled_qty
+    p = state.ca_pos.setdefault(o.symbol, {"qty": 0.0, "avg_cost": 0.0})
+    if q > 0:
+        p["avg_cost"] = (p["qty"] * p["avg_cost"] + q * o.filled_avg_price) / (p["qty"] + q)
+    p["qty"] += q
+    if abs(p["qty"]) < 1e-9:
+        state.ca_pos.pop(o.symbol)
+    state.ledger.ca_cash_cad -= q * o.filled_avg_price + o.fees
+
+
+def record_fill(ctx: Ctx, state: RunState, order_row: dict, filled_total: float, price: float, quote_ts, source: str,
+                slip_bps: float | None, fees: float = 0.0) -> None:
+    """Write the incremental fill and push it into the strategies' virtual books."""
+    prev = float(order_row.get("filled_qty") or 0.0)
+    inc = filled_total - prev
+    if inc <= 0:
+        return
+    sign = 1 if order_row["side"] == "buy" else -1
+    ctx.db.insert("fills", {"client_order_id": order_row["client_order_id"], "ts": pd.Timestamp.now(tz="UTC"),
+                            "qty": inc * sign, "price": price, "fees": fees, "slippage_bps": slip_bps,
+                            "quote_ts": quote_ts, "source": source, "broker": order_row["broker"],
+                            "symbol": order_row["symbol"], "run_id": ctx.run_id})
+    parts = {k: int(v) for k, v in (order_row.get("parts") or {}).items()}
+    total_alloc = allocate_fill(parts, int(filled_total) * sign)
+    done = {k: int(v) for k, v in (order_row.get("allocated") or {}).items()}
+    sleeve = "CA" if order_row["broker"] == "tsx_sim" else "US"
+    for sid, q in total_alloc.items():
+        d = q - done.get(sid, 0)
+        if d:
+            b = state.books.setdefault((sid, sleeve), VirtualBook(sid, sleeve, 0.0))
+            b.fill(order_row["symbol"], d, price, fee=fees * abs(d) / max(abs(inc), 1))
+    order_row["allocated"] = total_alloc
+    order_row["filled_qty"] = filled_total
+    ctx.db.update("orders", {"filled_qty": filled_total, "filled_avg_price": price, "allocated": total_alloc},
+                  {"client_order_id": order_row["client_order_id"]})
+
+
+# ---- main ---------------------------------------------------------------------------------------
+def run(ctx: Ctx, deps: Deps) -> dict:
+    cfg, db, log, now = ctx.cfg, ctx.db, ctx.log, ctx.now
+    meta = ctx.meta
+    ph = {"US": market_phase("US", now, cfg), "CA": market_phase("CA", now, cfg)}
+    window = any(p.is_session and (p.open_ or (p.pre_open and _minutes_to_open(m, now) <= cfg["schedule"]["preopen_window_minutes"])) for m, p in ph.items())
+    if not window:
+        log.info("run", "Both markets closed; exiting", us=_phase_txt(ph["US"]), ca=_phase_txt(ph["CA"]))
+        return {"status": "skipped", "reason": "markets closed"}
+    st = settings(ctx)
+
+    # 1. account + first-run safety check ---------------------------------------------------------
+    acct = deps.alpaca.account()
+    equity, cash = float(acct["equity"]), float(acct["cash"])
+    log.info("account", "Alpaca account read", equity=equity, cash=cash, buying_power=acct.get("buying_power"),
+             pattern_day_trader=acct.get("pattern_day_trader"), daytrade_count=acct.get("daytrade_count"),
+             trading_blocked=acct.get("trading_blocked"), status=acct.get("status"))
+    if acct.get("trading_blocked") or acct.get("account_blocked"):
+        raise SafetyStop("Alpaca reports the account as blocked")
+    if not st.get("first_run_checked"):
+        start = cfg["capital"]["starting_usd"]
+        if abs(equity / start - 1) > cfg["capital"]["equity_check_tolerance"]:
+            db.set_setting("TRADING_ENABLED", False)
+            raise SafetyStop(f"First-run check failed: Alpaca equity ${equity:,.2f} is not within "
+                             f"±{cfg['capital']['equity_check_tolerance']:.0%} of ${start:,.0f}. Trading disabled; tell Kai.")
+        db.set_setting("first_run_checked", {"ts": str(now), "equity": equity})
+        log.info("safety", f"First-run equity check passed (${equity:,.2f})")
+
+    usdcad, fx_src = deps.usdcad()
+    state = RunState(SleeveLedger.from_state(st.get("ledger")), {k: dict(v) for k, v in (st.get("ca_positions") or {}).items()},
+                     load_books(db), TSXSimBroker(build_cost_model(cfg, meta),
+                                                  [SimOrder.from_row(r["state"]) for r in db.select("sim_orders")]))
+
+    # 2. Day-0 sleeve transfer ----------------------------------------------------------------------
+    if not st.get("ledger_initialized"):
+        usd = round(cfg["sleeves"]["ca_target"] * equity, 2)
+        t = state.ledger.to_ca(usd, usdcad, cfg["fx"], ts=now)
+        db.insert("sleeve_transfers", {**t.row(), "fx_source": fx_src, "run_id": ctx.run_id})
+        db.set_setting("ledger_initialized", True)
+        log.info("ledger", f"Day-0 transfer: ${usd:,.2f} → CAD {t.cad:,.2f} at {usdcad:.4f} "
+                           f"(FX cost ${t.fx_cost_usd:,.2f}; Norbert's Gambit would cost ${t.norbert_cost_usd:,.2f})")
+
+    # 3. strategies ---------------------------------------------------------------------------------
+    status = load_status(db)
+    specs = {r["strategy_id"]: r for r in db.select("strategies")}
+    live_ids = [k for k, v in status.items() if v["status"] == "live" and k in specs]
+    shadow_ids = [k for k, v in status.items() if v["status"] == "shadow" and k in specs]
+    strategies = {}
+    for sid in live_ids + shadow_ids:
+        try:
+            strategies[sid] = from_spec(specs[sid]["spec"], cfg)
+        except Exception as exc:
+            log.error("strategy", f"Could not rebuild {sid}", error=str(exc))
+
+    # 4. data + quotes ------------------------------------------------------------------------------
+    md_full = deps.panel()
+    md = completed_panel(md_full, now)
+    need = set()
+    for s in strategies.values():
+        need |= set(s.symbols(md)) if hasattr(s, "symbols") else set(s.universe)
+    need |= {s for (sid, sl), b in state.books.items() for s in b.qty}
+    us_pos = deps.alpaca.positions()
+    need |= set(us_pos) | set(state.ca_pos) | {"SPY", "XIU.TO"}
+    us_syms = sorted(s for s in need if _market_of(meta, s) == "US")
+    ca_syms = sorted(s for s in need if _market_of(meta, s) == "CA")
+    qus = deps.us_quotes(us_syms) if us_syms else pd.DataFrame(columns=["last", "quote_ts"])
+    qca = deps.ca_quotes(ca_syms) if ca_syms else pd.DataFrame(columns=["last", "quote_ts"])
+    quotes = pd.concat([qus, qca])
+    prices = {s: float(v) for s, v in quotes["last"].items() if pd.notna(v) and v > 0}
+    for s in need:  # fall back to the last completed close for pricing (never for trading: stale)
+        if s not in prices and s in md.close and md.close[s].notna().any():
+            prices[s] = float(md.close[s].dropna().iloc[-1])
+    # Staleness is judged against the latest moment a fresh price could exist: now while the market
+    # is open, otherwise the close of its last completed session (so pre-open opg orders can be sized
+    # off yesterday's close, which is the freshest price there is).
+    ref = {m: now if ph[m].open_ else get_calendar(m).session_close(last_completed_session(m, now))
+           for m in ("US", "CA")}
+    ages = {s: (ref[_market_of(meta, s)] - pd.Timestamp(quotes.at[s, "quote_ts"])).total_seconds() / 60
+            if s in quotes.index and pd.notna(quotes.at[s, "quote_ts"]) else None for s in need}
+    stale = stale_symbols(ages, meta, cfg["data"])
+    if stale:
+        log.info("data", f"{len(stale)} symbols have stale quotes and won't trade", symbols=sorted(stale)[:30])
+
+    # 5. pending fills (orders from earlier runs: opg/cls, sim market orders) ------------------------
+    process_pending(ctx, deps, state, qca, now)
+
+    # 6. reconcile US books vs Alpaca --------------------------------------------------------------
+    us_pos = deps.alpaca.positions()
+    reconcile(ctx, state, us_pos, st)
+
+    # 7. regime -------------------------------------------------------------------------------------
+    labels = regime_labels(md)
+    regime = str(labels.iloc[-1])
+    comp = regime_components(md).iloc[-1].to_dict()
+    db.upsert("regime", {"ts": md.dates[-1], "label": regime, "components": comp, "run_id": ctx.run_id}, "ts")
+
+    # 8. equity + kill switch -----------------------------------------------------------------------
+    acct = deps.alpaca.account()
+    equity, cash = float(acct["equity"]), float(acct["cash"])
+    ca_val = sum(p["qty"] * prices.get(s, p["avg_cost"]) for s, p in state.ca_pos.items())
+    total = state.ledger.consolidated_usd(equity, ca_val, usdcad)
+    allowed, why = trading_allowed(st, now)
+    kill = _kill_check(ctx, total)
+    if kill.action != "none":
+        log.event("CRITICAL", "kill_switch", kill.reason, {"day": kill.day_return, "week": kill.week_return})
+        flatten_all(ctx, deps, state, now)
+        if kill.action == "halt_weekly":
+            db.set_setting("TRADING_ENABLED", False)
+        else:
+            nxt = get_calendar("US").next_session(ph["US"].session_day or now.normalize().tz_localize(None))
+            db.set_setting("halt_until", str(get_calendar("US").session_open(nxt)))
+        allowed, why = False, kill.reason
+    if not allowed:
+        log.warn("run", f"No new orders: {why}")
+
+    # 9. signals ------------------------------------------------------------------------------------
+    today_bars = None
+    if any(isinstance(s, IntradayStrategy) for s in strategies.values()) and ph["US"].open_:
+        try:
+            today_bars = deps.bars15_today(INTRADAY_SYMBOLS, now)
+        except Exception as exc:
+            log.warn("data", "Intraday bars unavailable", error=str(exc))
+    sig: dict[str, dict[str, float]] = {}
+    for sid, s in strategies.items():
+        try:
+            if isinstance(s, IntradayStrategy):
+                sig[sid] = s.live_position(today_bars, md) if today_bars is not None and len(today_bars) else {}
+            else:
+                row = s.generate_signals(md).iloc[-1]
+                sig[sid] = {k: float(v) for k, v in row.items() if abs(v) > 1e-9}
+        except Exception as exc:
+            log.error("strategy", f"Signal failed for {sid}", error=str(exc))
+            sig[sid] = None
+    db.insert("signals", [{"ts": now, "run_id": ctx.run_id, "strategy_id": sid, "symbol": sym, "value": w,
+                           "target_weight": w, "status": status[sid]["status"]}
+                          for sid, w_ in sig.items() if w_ for sym, w in w_.items()])
+
+    # 10. allocator + risk -------------------------------------------------------------------------
+    live = [k for k in live_ids if k in strategies and sig.get(k) is not None]
+    vols = {k: _strategy_returns(db, specs[k], k) for k in live}
+    sw = strategy_weights(vols, cfg["allocator"], regime)
+    sleeve_eq = {"US": state.ledger.us_equity(equity), "CA": state.ledger.ca_equity_cad(ca_val) / usdcad}
+    bt = book_targets(sw, {k: sig[k] for k in live}, meta, cfg["risk"], sleeve_eq, total)
+    for iv in bt.interventions:
+        log.info("risk", f"{iv.rule}: {iv.symbol} {iv.before:.2%} → {iv.after:.2%}", **iv.row())
+
+    # 11. targets → orders --------------------------------------------------------------------------
+    submitted = []
+    if allowed:
+        earn = {}
+        short_h = [k for k in live if getattr(strategies[k], "single_stock_short_horizon", False)]
+        if short_h and cfg["risk"]["earnings_blackout"] and deps.earnings:
+            syms = sorted({s for k in short_h for s in bt.per_strategy.get(k, {}) if meta.at[s, "asset_type"] == "stock"}
+                          if short_h else set())
+            try:
+                earn = deps.earnings(syms) if syms else {}
+            except Exception as exc:
+                log.warn("data", "Earnings dates unavailable; blackout can't be checked", error=str(exc))
+        submitted = make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash,
+                                    ph, earn, regime, sig)
+
+    # 12. shadow books -----------------------------------------------------------------------------
+    update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph)
+
+    # 13. bookkeeping ------------------------------------------------------------------------------
+    acct = deps.alpaca.account()
+    us_pos = deps.alpaca.positions()
+    equity, cash = float(acct["equity"]), float(acct["cash"])
+    ca_val = sum(p["qty"] * prices.get(s, p["avg_cost"]) for s, p in state.ca_pos.items())
+    total = state.ledger.consolidated_usd(equity, ca_val, usdcad)
+    write_positions_equity(ctx, state, us_pos, equity, cash, ca_val, usdcad, prices, total, md, sw)
+    from jobs.market_snapshot import monitor_snapshot, write_snapshot
+
+    write_snapshot(ctx, quotes, meta, now)
+    try:
+        monitor_snapshot(ctx)
+    except Exception as exc:
+        log.warn("snapshot", "monitor snapshot failed", error=str(exc))
+    db.set_setting("ledger", state.ledger.state())
+    db.set_setting("ca_positions", state.ca_pos)
+    db.upsert("sim_orders", [{"client_order_id": o.client_order_id, "state": o.row(), "status": o.status,
+                              "updated_at": now} for o in state.sim.orders.values()], "client_order_id")
+    save_books(db, state.books, now)
+    heartbeat(ctx, "trade")
+    return {"status": "ok", "orders": len(submitted), "live": len(live), "shadow": len(shadow_ids), "regime": regime,
+            "equity_usd": round(total, 2), "usdcad": usdcad, "stale": len(stale)}
+
+
+def _minutes_to_open(market: str, now: pd.Timestamp) -> float:
+    cal = get_calendar(market)
+    day = now.tz_convert("America/New_York").tz_localize(None).normalize()
+    if not cal.is_session(day):
+        return 1e9
+    return (cal.session_open(day) - now).total_seconds() / 60
+
+
+def _phase_txt(p: Phase) -> str:
+    return "open" if p.open_ else ("pre-open" if p.pre_open else ("closed" if p.closed else "n/a"))
+
+
+def _strategy_returns(db, spec_row: dict, sid: str) -> pd.Series:
+    """Daily returns for inverse-vol weighting: live P&L once there are ≥10 days, else OOS backtest vol."""
+    rows = db.select("equity_curve", eq={"scope": f"strategy:{sid}"}, order="ts.asc")
+    if len(rows) >= 10:
+        df = pd.DataFrame(rows)
+        df["d"] = pd.to_datetime(df["ts"]).dt.date
+        daily = df.groupby("d").last()
+        alloc = daily["alloc_usd"].replace(0, np.nan)
+        r = (daily["equity_usd"].diff() / alloc.shift(1)).dropna()
+        if len(r) >= 10:
+            return r
+    vol = float((spec_row.get("metrics") or {}).get("oos_vol_daily") or 0.01)
+    return pd.Series([vol, -vol] * 32)  # a stand-in series whose std is the backtest's daily vol
+
+
+def _kill_check(ctx: Ctx, total: float):
+    rows = ctx.db.select("equity_curve", eq={"scope": "total"}, order="ts.asc")
+    now = ctx.now
+    if not rows:
+        return evaluate_kill(total, total, total, ctx.cfg["risk"])
+    df = pd.DataFrame(rows)
+    df["ts"] = pd.to_datetime(df["ts"], utc=True)
+    cal = get_calendar("US")
+    today = now.tz_convert("America/New_York").tz_localize(None).normalize()
+    prev = df[df["ts"] < (cal.session_open(today) if cal.is_session(today) else now)]
+    prev_close = float(prev["equity_usd"].iloc[-1]) if len(prev) else float(df["equity_usd"].iloc[0])
+    week_start = today - pd.Timedelta(days=today.dayofweek)
+    wk = df[df["ts"] < pd.Timestamp(week_start).tz_localize("America/New_York").tz_convert("UTC") + pd.Timedelta(hours=9)]
+    week_eq = float(wk["equity_usd"].iloc[-1]) if len(wk) else float(df["equity_usd"].iloc[0])
+    return evaluate_kill(total, prev_close, week_eq, ctx.cfg["risk"])
+
+
+def process_pending(ctx: Ctx, deps: Deps, state: RunState, qca: pd.DataFrame, now: pd.Timestamp) -> None:
+    db = ctx.db
+    for r in db.select("orders", eq={"broker": "alpaca"}):
+        if r.get("status") not in OPEN_STATUSES:
+            continue
+        try:
+            res = deps.alpaca.poll([r["client_order_id"]], seconds=0)
+        except Exception as exc:
+            ctx.log.warn("orders", f"Could not poll {r['client_order_id']}", error=str(exc))
+            continue
+        o = res.get(r["client_order_id"])
+        if o is None:
+            continue
+        if o.filled_qty > float(r.get("filled_qty") or 0):
+            record_fill(ctx, state, r, o.filled_qty, o.filled_avg_price, None, "alpaca", _slip(r, o.filled_avg_price))
+        db.update("orders", {"status": o.status}, {"client_order_id": r["client_order_id"]})
+    # sim orders: try to fill with the quotes just observed
+    daily = None
+    if any(o.tif in ("opg", "cls") for o in state.sim.open_orders()) and deps.ca_daily_official:
+        daily = deps.ca_daily_official(sorted({o.symbol for o in state.sim.open_orders()}))
+    filled = state.sim.process(qca, daily, now, delayed_after_min=ctx.cfg["data"]["staleness_minutes_live_ca"] - 15)
+    for o in filled:
+        apply_ca_fill(state, o)
+        rows = db.select("orders", eq={"client_order_id": o.client_order_id}, limit=1)
+        row = rows[0] if rows else {"client_order_id": o.client_order_id, "side": o.side, "broker": "tsx_sim",
+                                    "symbol": o.symbol, "parts": {}}
+        record_fill(ctx, state, row, o.filled_qty, o.filled_avg_price, o.source_ts, "tsx_sim:yfinance",
+                    o.slippage_bps, o.fees)
+        db.update("orders", {"status": "filled", "delayed": o.delayed}, {"client_order_id": o.client_order_id})
+    for o in state.sim.orders.values():
+        if o.status in ("expired", "canceled"):
+            db.update("orders", {"status": o.status}, {"client_order_id": o.client_order_id})
+
+
+def _slip(row: dict, px: float | None) -> float | None:
+    last = row.get("last_price")
+    if not px or not last:
+        return None
+    s = (px / float(last) - 1) * 1e4
+    return round(s if row["side"] == "buy" else -s, 2)
+
+
+def reconcile(ctx: Ctx, state: RunState, us_pos: dict[str, dict], st: dict) -> None:
+    """Alpaca is the truth for the US sleeve: make the live books sum to its positions."""
+    books_us = {k: b for k, b in state.books.items() if k[1] == "US" and not b.shadow}
+    book_sum: dict[str, float] = {}
+    for b in books_us.values():
+        for s, q in b.qty.items():
+            book_sum[s] = book_sum.get(s, 0.0) + q
+    real = {s: float(p["qty"]) for s, p in us_pos.items()}
+    mism = []
+    for s in set(real) | set(book_sum):
+        d = real.get(s, 0.0) - book_sum.get(s, 0.0)
+        if abs(d) > 1e-6:
+            mism.append((s, d))
+            holders = [b for b in books_us.values() if b.qty.get(s)]
+            target = max(holders, key=lambda b: abs(b.qty[s])) if holders else \
+                state.books.setdefault(("UNATTRIBUTED", "US"), VirtualBook("UNATTRIBUTED", "US", 0.0))
+            px = float(us_pos[s]["avg_entry_price"]) if s in us_pos else target.avg_cost.get(s, 0.0)
+            target.fill(s, d, px)
+    n = int(st.get("reconcile_mismatch_runs", 0) or 0)
+    if mism:
+        n += 1
+        lvl = "ERROR" if n >= 3 else "WARN"
+        ctx.log.event(lvl, "reconcile", f"US books differed from Alpaca on {len(mism)} symbols; corrected to Alpaca"
+                      + (" (repeated mismatches: check the engine)" if n >= 3 else ""), {"diffs": dict(mism)})
+    else:
+        n = 0
+    ctx.db.set_setting("reconcile_mismatch_runs", n)
+
+
+def flatten_all(ctx: Ctx, deps: Deps, state: RunState, now: pd.Timestamp) -> None:
+    try:
+        deps.alpaca.close_all()
+    except Exception as exc:
+        ctx.log.error("kill_switch", "Alpaca close_all failed", error=str(exc))
+    state.sim.cancel_all()
+    for s, p in list(state.ca_pos.items()):
+        if p["qty"] > 0:
+            cid = make_client_order_id(ctx.run_id, "KILL", s, "sell")
+            state.sim.submit(s, int(p["qty"]), "sell", "day", cid, None, now)
+            parts = {b.strategy_id: -int(b.qty.get(s, 0)) for (sid, sl), b in state.books.items()
+                     if sl == "CA" and not b.shadow and b.qty.get(s)}
+            ctx.db.upsert("orders", {"client_order_id": cid, "run_id": ctx.run_id, "broker": "tsx_sim", "symbol": s,
+                                     "side": "sell", "qty": int(p["qty"]), "type": "market", "tif": "day",
+                                     "status": "new", "submitted_at": now, "parts": parts, "strategy_tag": "KILL"},
+                          "client_order_id")
+
+
+def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash, ph, earn,
+                    regime, sig) -> list:
+    cfg, db, log, now, meta = ctx.cfg, ctx.db, ctx.log, ctx.now, ctx.meta
+    band = cfg["risk"]["rebalance_band"]
+    pend, pend_buys = {}, {}
+    for sleeve, broker_name in (("US", "alpaca"), ("CA", "tsx_sim")):
+        pend[sleeve], pend_buys[sleeve] = pending_orders(db, broker_name)
+    targets: dict[str, dict[str, dict[str, int]]] = {"US": {}, "CA": {}}
+    for sid in live:
+        s = strategies[sid]
+        per = bt.per_strategy.get(sid, {})
+        alloc = sw.get(sid, 0.0) * total
+        for sleeve in ("US", "CA"):
+            book = state.books.setdefault((sid, sleeve), VirtualBook(sid, sleeve, 0.0))
+            cur = {k: int(round(v)) for k, v in book.qty.items()}
+            for k, v in pend[sleeve].get(sid, {}).items():  # open orders count as already held
+                cur[k] = cur.get(k, 0) + v
+            fx = usdcad if sleeve == "CA" else 1.0
+            sig_t = {}
+            for sym, frac in per.items():
+                if _market_of(meta, sym) != sleeve or sym not in prices:
+                    continue
+                sig_t[sym] = int(frac * total * fx / prices[sym])
+            want = desired_now(s.execution, ph[sleeve], sig_t, cur)
+            if want is None:
+                want = cur
+            final = {}
+            for sym in set(want) | set(cur):
+                t, c = int(want.get(sym, 0)), cur.get(sym, 0)
+                if sym in stale and t != c:
+                    log.info("risk", f"{sid}: {sym} stale, holding {c}", strategy=sid)
+                    t = c
+                if t > c and getattr(s, "single_stock_short_horizon", False) and cfg["risk"]["earnings_blackout"] \
+                        and in_earnings_blackout(sym, now.tz_convert("America/New_York").tz_localize(None), earn,
+                                                 cfg["risk"]["earnings_blackout_days"], sleeve):
+                    log.info("risk", f"{sid}: {sym} in earnings blackout, no new buys", strategy=sid)
+                    t = c
+                if t and c and abs(t - c) * prices.get(sym, 0) / fx < band * max(alloc, 1.0):
+                    t = c  # inside the rebalance band
+                if t:
+                    final[sym] = t
+            targets[sleeve][sid] = final
+    submitted = []
+    for sleeve, broker_name in (("US", "alpaca"), ("CA", "tsx_sim")):
+        books = [state.books[(sid, sleeve)] for sid in live if (sid, sleeve) in state.books]
+        netted = net_targets(books, targets[sleeve], pend[sleeve])
+        execution_of = {sid: strategies[sid].execution for sid in live}
+        orders, notes = build_orders(netted, prices, execution_of, ph[sleeve], broker_name, ctx.run_id, cfg, stale)
+        if sleeve == "US":
+            orders, n2 = enforce_buying_power(orders, state.ledger.us_buying_power(cash) - pend_buys["US"])
+        else:
+            orders, n2 = enforce_buying_power(orders, max(state.ledger.ca_cash_cad, 0.0) - pend_buys["CA"])
+        for n in notes + n2:
+            log.info("orders", n)
+        for o in orders:
+            submitted.append(submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad, total))
+    # poll US day orders for fills (opg/cls fill at the auction, picked up by a later run)
+    day_ids = [o.client_order_id for o, r in submitted if o.broker == "alpaca" and o.tif == "day" and r.status != "rejected"]
+    if day_ids:
+        res = deps.alpaca.poll(day_ids, seconds=cfg["alpaca"]["fill_poll_seconds"])
+        for cid, r in res.items():
+            row = db.select("orders", eq={"client_order_id": cid}, limit=1)[0]
+            if r.filled_qty > float(row.get("filled_qty") or 0):
+                record_fill(ctx, state, row, r.filled_qty, r.filled_avg_price, None, "alpaca", _slip(row, r.filled_avg_price))
+            db.update("orders", {"status": r.status}, {"client_order_id": cid})
+    return submitted
+
+
+def submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad, total):
+    db, log, now = ctx.db, ctx.log, ctx.now
+    if o.broker == "alpaca":
+        r = deps.alpaca.submit(o.symbol, o.qty, o.side, o.tif, o.client_order_id, o.limit_price)
+    else:
+        r = state.sim.submit(o.symbol, o.qty, o.side, o.tif, o.client_order_id, o.limit_price, now)
+    if r.duplicate:
+        log.info("orders", f"{o.client_order_id} already exists (re-run); not resubmitted")
+    row = {**o.row(ctx.run_id, now), "status": r.status, "broker_order_id": r.broker_order_id, "error": r.error,
+           "filled_qty": 0, "notes": o.notes}
+    if r.duplicate:
+        existing = db.select("orders", eq={"client_order_id": o.client_order_id}, limit=1)
+        if existing:
+            return o, r
+    db.upsert("orders", row, "client_order_id")
+    if r.status == "rejected":
+        log.warn("orders", f"{o.client_order_id} rejected", error=r.error)
+    # one explanation per order: which strategies asked for it and why
+    for sid, d in o.parts.items():
+        s = strategies.get(sid)
+        if s is None:
+            continue
+        w_target = bt.per_strategy.get(sid, {}).get(o.symbol, 0.0)
+        db.insert("trade_explanations", {
+            "client_order_id": o.client_order_id, "strategy_id": sid, "hypothesis": s.hypothesis,
+            "signal_snapshot": {"strategy_weight": (sig.get(sid) or {}).get(o.symbol, 0.0), "book_weight": w_target,
+                                "shares_delta": d, "price": o.last},
+            "regime": regime,
+            "rationale_text": _rationale(s, o, d, w_target, regime, sleeve),
+            "target_weight": w_target, "expected_hold_days": getattr(s, "expected_hold_days", None), "ts": now})
+    return o, r
+
+
+def _rationale(s, o, d: int, w: float, regime: str, sleeve: str) -> str:
+    verb = "buy" if d > 0 else "sell"
+    hold = getattr(s, "expected_hold_days", None)
+    tif = {"opg": "at the opening auction", "cls": "at the closing auction", "day": f"with a limit at {o.limit_price}"}[o.tif]
+    rules = getattr(s, "rules_text", "") or s.name
+    return (f"{s.name} ({s.id}) wants to {verb} {abs(d)} {o.symbol} {tif}: target {w:.1%} of the total book "
+            f"({sleeve} sleeve), regime {regime}. Rule: {rules}. Expected hold ~{hold} trading days. "
+            f"Why: {s.hypothesis}")
+
+
+def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph) -> None:
+    """Every non-live candidate trades a zero-capital book on live prices (with modelled slippage)."""
+    cfg, meta = ctx.cfg, ctx.meta
+    cm = build_cost_model(cfg, meta)
+    notional = total * cfg["allocator"]["max_weight_per_strategy"]
+    for sid in shadow_ids:
+        s, w = strategies.get(sid), sig.get(sid)
+        if s is None or w is None:
+            continue
+        for sleeve in ("US", "CA"):
+            book = state.books.setdefault((sid, sleeve), VirtualBook(sid, sleeve, 0.0, shadow=True))
+            book.shadow = True
+            fx = usdcad if sleeve == "CA" else 1.0
+            t = {sym: int(v * notional * fx / prices[sym]) for sym, v in w.items()
+                 if _market_of(meta, sym) == sleeve and sym in prices and sym not in stale}
+            cur = {k: int(round(v)) for k, v in book.qty.items()}
+            want = desired_now(s.execution, ph[sleeve], t, cur)
+            if want is None:
+                continue
+            for sym in set(want) | set(cur):
+                d = int(want.get(sym, 0)) - cur.get(sym, 0)
+                if not d or sym in stale or sym not in prices:
+                    continue
+                slip = float(cm.slippage_bps().get(sym, 8.0)) / 1e4
+                px = prices[sym] * (1 + slip if d > 0 else 1 - slip)
+                book.fill(sym, d, px)
+
+
+def write_positions_equity(ctx, state, us_pos, equity, cash, ca_val, usdcad, prices, total, md, sw) -> None:
+    db, now = ctx.db, ctx.now
+    rows = []
+    for s, p in us_pos.items():
+        rows.append({"ts": now, "sleeve": "US", "symbol": s, "qty": float(p["qty"]), "avg_cost": float(p["avg_entry_price"]),
+                     "last": prices.get(s, float(p.get("current_price") or 0)), "market_value": float(p["market_value"]),
+                     "unrealized_pnl": float(p["unrealized_pl"]), "strategy_id": None, "currency": "USD"})
+    for s, p in state.ca_pos.items():
+        last = prices.get(s, p["avg_cost"])
+        rows.append({"ts": now, "sleeve": "CA", "symbol": s, "qty": p["qty"], "avg_cost": p["avg_cost"], "last": last,
+                     "market_value": p["qty"] * last, "unrealized_pnl": p["qty"] * (last - p["avg_cost"]),
+                     "strategy_id": None, "currency": "CAD"})
+    for (sid, sleeve), b in state.books.items():
+        for s, q in b.qty.items():
+            last = prices.get(s, b.avg_cost.get(s, 0.0))
+            rows.append({"ts": now, "sleeve": sleeve, "symbol": s, "qty": q, "avg_cost": b.avg_cost.get(s), "last": last,
+                         "market_value": q * last, "unrealized_pnl": q * (last - b.avg_cost.get(s, last)),
+                         "strategy_id": sid, "shadow": b.shadow, "currency": "CAD" if sleeve == "CA" else "USD"})
+    if rows:
+        db.insert("positions", rows)
+    us_eq = state.ledger.us_equity(equity)
+    ca_eq_cad = state.ledger.ca_equity_cad(ca_val)
+    gross_us = sum(float(p["market_value"]) for p in us_pos.values())
+    eq_rows = [
+        {"ts": now, "scope": "total", "equity_usd": total, "equity_cad": total * usdcad, "cash": cash - state.ledger.reserved_usd
+         + state.ledger.ca_cash_cad / usdcad, "exposure": (gross_us + ca_val / usdcad) / total if total else 0, "usdcad": usdcad},
+        {"ts": now, "scope": "us", "equity_usd": us_eq, "equity_cad": us_eq * usdcad, "cash": cash - state.ledger.reserved_usd,
+         "exposure": gross_us / us_eq if us_eq else 0, "usdcad": usdcad},
+        {"ts": now, "scope": "ca", "equity_usd": ca_eq_cad / usdcad, "equity_cad": ca_eq_cad, "cash": state.ledger.ca_cash_cad,
+         "exposure": ca_val / ca_eq_cad if ca_eq_cad else 0, "usdcad": usdcad},
+    ]
+    by_sid: dict[str, float] = {}
+    for (sid, sleeve), b in state.books.items():
+        v = b.value(prices)
+        by_sid[sid] = by_sid.get(sid, 0.0) + (v / usdcad if sleeve == "CA" else v)
+    for sid, pnl in by_sid.items():
+        eq_rows.append({"ts": now, "scope": f"strategy:{sid}", "equity_usd": pnl, "equity_cad": pnl * usdcad, "cash": None,
+                        "exposure": None, "alloc_usd": sw.get(sid, 0.0) * total, "usdcad": usdcad})
+    db.insert("equity_curve", eq_rows)
+    write_risk(ctx, total, us_pos, state, prices, usdcad, md, us_eq)
+
+
+def write_risk(ctx, total, us_pos, state, prices, usdcad, md, us_eq) -> None:
+    db, cfg, meta = ctx.db, ctx.cfg, ctx.meta
+    rows = db.select("equity_curve", eq={"scope": "total"}, order="ts.asc")
+    df = pd.DataFrame(rows)
+    r = pd.Series(dtype=float)
+    if len(df):
+        df["ts"] = pd.to_datetime(df["ts"], utc=True)
+        daily = df.set_index("ts")["equity_usd"].resample("1D").last().dropna()
+        r = daily.pct_change().dropna()
+    exp = {}
+    for s, p in us_pos.items():
+        exp[s] = float(p["market_value"]) / total
+    for s, p in state.ca_pos.items():
+        exp[s] = p["qty"] * prices.get(s, p["avg_cost"]) / usdcad / total
+    sectors: dict[str, float] = {}
+    for s, w in exp.items():
+        sec = meta.at[s, "sector"] if s in meta.index else "Unknown"
+        sectors[sec] = sectors.get(sec, 0.0) + w
+    exempt = set(cfg["risk"]["sector_cap_exempt"])
+    single = max([w / (cfg["risk"]["max_single_etf"] if meta.at[s, "asset_type"] == "etf" else cfg["risk"]["max_single_stock"])
+                  for s, w in exp.items() if s in meta.index] or [0.0])
+    sect = max([w / cfg["risk"]["max_sector"] for k, w in sectors.items() if k not in exempt] or [0.0])
+    # betas from daily panel returns of the current holdings (portfolio-weighted)
+    beta_spy = beta_xiu = None
+    try:
+        rets = md.px("close").pct_change(fill_method=None).tail(126)
+        port = sum(rets[s].fillna(0) * w for s, w in exp.items() if s in rets)
+        if isinstance(port, pd.Series):
+            for name, b in (("SPY", "beta_spy"), ("XIU.TO", "beta_xiu")):
+                x = rets[name].fillna(0)
+                val = float(port.cov(x) / x.var()) if x.var() > 0 else None
+                if b == "beta_spy":
+                    beta_spy = val
+                else:
+                    beta_xiu = val
+    except Exception:
+        pass
+    var95, cvar95 = var_cvar_hist(r) if len(r) >= 5 else (None, None)
+    db.insert("risk_metrics", {"ts": ctx.now, "var_95": var95, "cvar_95": cvar95, "vol_ann": vol_ann(r) if len(r) >= 5 else None,
+                               "beta_spy": beta_spy, "beta_xiu": beta_xiu, "max_dd": max_drawdown(r) if len(r) else 0.0,
+                               "gross_exposure": sum(exp.values()), "sector_exposure": sectors,
+                               "limit_utilization": {"single_name": single, "sector": sect,
+                                                     "gross_us": sum(float(p["market_value"]) for p in us_pos.values())
+                                                     / max(us_eq, 1)}})
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry", action="store_true", help="in-memory DB + simulated Alpaca; real market data")
+    ap.add_argument("--now", help="override the clock (ISO timestamp, UTC) for testing")
+    a = ap.parse_args(argv)
+    now = pd.Timestamp(a.now, tz="UTC") if a.now else None
+    ctx = make_ctx("trade", "T", dry=a.dry, now=now)
+    try:
+        summary = run(ctx, real_deps(ctx, a.dry))
+        finish(ctx, summary.get("status", "ok"), summary=summary)
+        ctx.log.info("run", "Trade run finished", **summary)
+        return 0
+    except SafetyStop as exc:
+        ctx.log.event("CRITICAL", "safety", str(exc))
+        finish(ctx, "halted", error=str(exc))
+        return 2
+    except Exception as exc:
+        ctx.log.error("run", f"Trade run failed: {exc}")
+        finish(ctx, "error", error=str(exc))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
