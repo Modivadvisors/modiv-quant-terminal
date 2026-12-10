@@ -105,6 +105,10 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - `trade.yml` cron `7,22,37,52 13-21 * * 1-5`, exits fast when NYSE and TSX are both closed, 10-min timeout.
 - `research.yml` 22:13 UTC Mon–Fri plus Sat 15:13 UTC (deep run), 120-min timeout.
 - `lab.yml` at :43 every 3 h (01–19 UTC), 75-min timeout, sharing research's concurrency group.
+- **Schedule actor:** GitHub runs a cron only for an actor with write access. Commits pushed from a
+  Claude session are authored by the `claude` account, so a cron change made here orphans the schedule
+  (no runs on Dec 10). Kai fixes it by disabling and then enabling the workflow in the Actions tab. Never
+  edit a `cron:` line from a session without telling Kai to repeat that (D-036).
 - `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
 - All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
   minutes logged to the DB. Public repo: standard runners are free and no budget applies (keep a

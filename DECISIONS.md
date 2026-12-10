@@ -193,3 +193,10 @@ Format: **D-NNN (date): decision.** Reason.
   equity = last run equity + Σ qty × (live − run price), with live USDCAD for the CA sleeve. That is a
   display mark only; orders, risk and the ledger still use the engine's own run. Keys stay server-side,
   and a 4 s cache caps upstream calls.
+- **D-036 (2026-12-10): GitHub schedules need Kai as the actor.** `trade`, `lab` and `research` had
+  0 scheduled runs on Dec 10, even after a cron-changing commit. Push-triggered CI ran normally. The
+  commits are authored by the `claude` GitHub account, which has no write access here. GitHub's docs
+  ("actor for scheduled workflows"; "Scheduled workflow stopped running") say a schedule runs as the
+  user who last changed the cron or re-enabled the workflow, and that a user with write access
+  reactivates it. Remedy: Kai disables and re-enables each scheduled workflow in the Actions tab. Rule:
+  sessions don't touch `cron:` lines without asking Kai to repeat that.
