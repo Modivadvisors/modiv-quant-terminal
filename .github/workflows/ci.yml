@@ -25,6 +25,7 @@ jobs:
         working-directory: engine
     steps:
       - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        working-directory: .   # before checkout, engine/ doesn't exist yet
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         id: py
