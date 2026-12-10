@@ -146,7 +146,14 @@ def main() -> int:
         log_actions_minutes(db, float(rng.uniform(14, 30)), ctx.now)
         print("research", at, {k: out.get(k) for k in ("candidates", "n_trials_total")}, flush=True)
 
+    def lab(at: str, budget: int):
+        ctx = make_ctx("lab", "L", dry=True, now=pd.Timestamp(at, tz="UTC"), db=db)
+        out = research_run.run(ctx, budget=budget, md=md, bars15=None, lab=True)
+        log_actions_minutes(db, float(rng.uniform(4, 9)), ctx.now)
+        print("lab", at, {k: out.get(k) for k in ("candidates", "screened", "n_trials_total")}, flush=True)
+
     research("2026-12-12 15:13", 24)
+    lab("2026-12-13 16:43", 16)
     for day in DAYS:
         for slot in SLOTS:
             now = pd.Timestamp(f"{day} {slot}", tz="UTC")
@@ -165,13 +172,14 @@ def main() -> int:
         w.mon_prev = dict(w.mon)
         if day != DAYS[-1]:
             research(f"{day} 22:13", 10)
+            lab(f"{day} 19:43", 12)
         print("day", day, "orders", len(db.tables["orders"]), flush=True)
     fix_times(db)
     tables = {t: clean(rows) for t, rows in db.tables.items()}
     # keep the file small: positions only for the last 6 snapshots, backtest equity weekly for non-live
     pts = sorted({r["ts"] for r in tables.get("positions", [])})[-6:]
     tables["positions"] = [r for r in tables.get("positions", []) if r["ts"] in pts]
-    live = {r["strategy_id"] for r in tables.get("strategy_status", []) if r["status"] in ("live", "shadow")}
+    live = {r["strategy_id"] for r in tables.get("strategy_status", []) if r["status"] in ("live", "probation", "shadow")}
     sts = sorted({r["ts"] for r in tables.get("signals", [])})[-3:]
     tables["signals"] = [r for r in tables.get("signals", []) if r["ts"] in sts]
     tables["backtest_trades"] = [r for r in tables.get("backtest_trades", []) if r["strategy_id"] in live]

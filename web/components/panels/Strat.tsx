@@ -5,7 +5,7 @@ import Chart from "../Chart";
 import { cls, etStamp, n, pct, sgnUsd } from "@/lib/fmt";
 import type { Screen } from "../Terminal";
 
-const stCls = (s: string) => (s === "live" ? "up" : s === "shadow" ? "amb" : "dn");
+const stCls = (s: string) => (s === "live" ? "up" : s === "probation" || s === "shadow" ? "amb" : s === "retired" ? "mut" : "dn");
 
 function Detail({ id, go }: { id: string; go: (s: Screen) => void }) {
   const { data: d, error } = usePanel<any>("strat-detail", { id });
@@ -82,23 +82,47 @@ export default function StratPanel({ id, go }: { id?: string; go: (s: Screen) =>
   );
   if (!d) return <Loading error={error} />;
   return (
-    <Panel title="STRATEGY LEADERBOARD: LIVE + SHADOW" right={`${d.rows.filter((r: any) => r.status === "live").length} LIVE / ${d.rows.filter((r: any) => r.status === "shadow").length} SHADOW`}>
-      {d.rows.length ? (
-        <Table rows={d.rows} keyOf={(r: any) => r.id} onRow={(r: any) => go({ code: "STRAT", arg: r.id })} cols={[
-          { k: "st", h: "STATUS", l: true, r: (r: any) => <span className={stCls(r.status)}>{r.status.toUpperCase()}</span>, v: (r: any) => r.status },
-          { k: "id", h: "STRATEGY", l: true, r: (r: any) => <span className="amb">{r.name || r.id}</span>, v: (r: any) => r.name },
-          { k: "f", h: "FAMILY", l: true, hideSm: true, r: (r: any) => r.family, v: (r: any) => r.family },
-          { k: "o", h: "ORIGIN", l: true, hideSm: true, r: (r: any) => <span className="mut">{r.origin}</span> },
-          { k: "s", h: "OOS SR", r: (r: any) => n(r.oosSharpe, 2), v: (r: any) => r.oosSharpe },
-          { k: "d", h: "DSR", r: (r: any) => n(r.dsr, 2), v: (r: any) => r.dsr },
-          { k: "p", h: "PBO", r: (r: any) => n(r.pbo, 2), v: (r: any) => r.pbo },
-          { k: "dd", h: "MAX DD", hideSm: true, r: (r: any) => pct(r.maxDd, 1), v: (r: any) => r.maxDd },
-          { k: "ls", h: "LIVE SR", r: (r: any) => n(r.liveSharpe, 2), v: (r: any) => r.liveSharpe },
-          { k: "lp", h: "LIVE P&L", r: (r: any) => <span className={cls(r.livePnl)}>{sgnUsd(r.livePnl, 0)}</span>, v: (r: any) => r.livePnl },
-          { k: "z", h: "BT-LIVE Z", r: (r: any) => <span className={r.z !== null && r.z < -2 ? "dn" : ""}>{n(r.z, 2)}</span>, v: (r: any) => r.z },
-          { k: "fr", h: "FLAG", l: true, r: (r: any) => (r.fragile ? <span className="dn">FRAGILE</span> : "") },
-        ]} />
-      ) : <Empty>NO LIVE OR SHADOW STRATEGIES YET</Empty>}
-    </Panel>
+    <div className="flex flex-col gap-2">
+      <Panel title="PIPELINE: LAB → SHADOW → PROBATION → LIVE" right={`LAB TRIALS 24H: ${d.trials24h?.n ?? 0} (${d.trials24h?.accepted ?? 0} PASSED SCREEN)`}>
+        <div className="flex flex-wrap gap-x-6 gap-y-1 py-1">
+          {(["shadow", "probation", "live", "cut", "retired"] as const).map((k) => (
+            <span key={k}><span className="lbl">{k.toUpperCase()}</span> <span className={stCls(k)}>{d.counts?.[k] ?? 0}</span></span>
+          ))}
+        </div>
+        <div className="mut">SHADOW = SIMULATED, $0 · PROBATION = 25% WEIGHT · LIVE = FULL WEIGHT · CUT = RISK OFFICER STOP · RETIRED = LEFT SHADOW UNPROMOTED</div>
+      </Panel>
+      <Panel title="STRATEGY LEADERBOARD" right={`${d.counts?.live ?? 0} LIVE / ${d.counts?.probation ?? 0} PROBATION / ${d.counts?.shadow ?? 0} SHADOW`}>
+        {d.rows.length ? (
+          <Table rows={d.rows} keyOf={(r: any) => r.id} onRow={(r: any) => go({ code: "STRAT", arg: r.id })} cols={[
+            { k: "st", h: "STATUS", l: true, r: (r: any) => <span className={stCls(r.status)} title={r.reason}>{r.status.toUpperCase()}</span>, v: (r: any) => r.status },
+            { k: "id", h: "STRATEGY", l: true, r: (r: any) => <span className="amb">{r.name || r.id}</span>, v: (r: any) => r.name },
+            { k: "f", h: "FAMILY", l: true, hideSm: true, r: (r: any) => r.family, v: (r: any) => r.family },
+            { k: "o", h: "ORIGIN", l: true, hideSm: true, r: (r: any) => <span className="mut">{r.origin}</span> },
+            { k: "s", h: "OOS SR", r: (r: any) => n(r.oosSharpe, 2), v: (r: any) => r.oosSharpe },
+            { k: "d", h: "DSR", r: (r: any) => n(r.dsr, 2), v: (r: any) => r.dsr },
+            { k: "p", h: "PBO", r: (r: any) => n(r.pbo, 2), v: (r: any) => r.pbo },
+            { k: "dd", h: "MAX DD", hideSm: true, r: (r: any) => pct(r.maxDd, 1), v: (r: any) => r.maxDd },
+            { k: "ls", h: "FWD SR", r: (r: any) => n(r.liveSharpe, 2), v: (r: any) => r.liveSharpe },
+            { k: "lp", h: "FWD P&L", r: (r: any) => <span className={cls(r.livePnl)}>{sgnUsd(r.livePnl, 0)}</span>, v: (r: any) => r.livePnl },
+            { k: "z", h: "BT-FWD Z", r: (r: any) => <span className={r.z !== null && r.z < -2 ? "dn" : ""}>{n(r.z, 2)}</span>, v: (r: any) => r.z },
+            { k: "fr", h: "FLAG", l: true, r: (r: any) => (r.fragile ? <span className="dn">FRAGILE</span> : "") },
+          ]} />
+        ) : <Empty>NO STRATEGIES IN THE PIPELINE YET</Empty>}
+      </Panel>
+      <Panel title="GENERATOR FEEDBACK SCOREBOARD" right="HIGHER SCORE → MORE LAB BUDGET (THOMPSON SAMPLING, 5% FLOOR)">
+        {d.scoreboard?.length ? (
+          <Table rows={d.scoreboard} keyOf={(r: any) => r.group} cols={[
+            { k: "g", h: "GROUP", l: true, r: (r: any) => <span className="amb">{r.group}</span>, v: (r: any) => r.group },
+            { k: "s", h: "SCORE", r: (r: any) => n(r.score, 3), v: (r: any) => r.score },
+            { k: "a", h: "α", hideSm: true, r: (r: any) => n(r.alpha, 1), v: (r: any) => r.alpha },
+            { k: "b", h: "β", hideSm: true, r: (r: any) => n(r.beta, 1), v: (r: any) => r.beta },
+            { k: "sp", h: "SCREEN +/−", r: (r: any) => `${r.n.screen_pass ?? 0}/${r.n.screen_fail ?? 0}` },
+            { k: "pr", h: "PROB", r: (r: any) => r.n.probation ?? 0 },
+            { k: "gr", h: "GRAD", r: (r: any) => r.n.graduated ?? 0 },
+            { k: "c", h: "CUT/RET", r: (r: any) => `${r.n.cut ?? 0}/${r.n.retired ?? 0}` },
+          ]} />
+        ) : <Empty>NO FEEDBACK YET. THE FIRST LAB OR RESEARCH RUN SEEDS IT.</Empty>}
+      </Panel>
+    </div>
   );
 }

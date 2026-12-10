@@ -7,7 +7,8 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - A **paper-trading** quant experiment for Kai (Queen's Commerce, timezone America/Toronto) and an
   interview portfolio piece. Every number must be explainable; every trade carries a written reason.
 - **$100,000 USD** paper book (changed from the spec's $10k, see D-003): **US sleeve 70%** (Alpaca paper) / **CA sleeve 30%** (internal TSX sim).
-- Day 0 research picks strategies; then 5 live paper sessions; then a template-generated verdict.
+- Day 0 research picks strategies; then a **continuous** paper test (Dec 14 onward, holiday pause
+  Dec 19 – Jan 3, flat before it) with template checkpoint verdicts every week (D-033).
 - A separate project from AXIOM. Never touch AXIOM.
 - **Pure quant: no LLM anywhere in the trading loop or the reports.** Statistical ML (LightGBM) is
   allowed only when it is validated walk-forward like everything else.
@@ -85,23 +86,30 @@ section before working on a component. Log any deviation from the spec in `DECIS
   flag strategies that die there as FRAGILE.
 - DSR (Bailey & López de Prado) and PBO via CSCV (S=16).
 - **Promote only if**: OOS Sharpe > 1.0, DSR > 0.95, PBO < 0.3, MaxDD < 15%, ≥ 40 OOS trades,
-  profitable at 2× costs, correlation < 0.7 with every live strategy (all set in config).
+  profitable at 2× costs, correlation < 0.7 with every live strategy (all set in config). This strict
+  bar applies to a direct Day 0 promotion; otherwise capital comes only through the looser screen plus
+  forward shadow evidence, starting at quarter weight (D-033).
 - Store every backtest: params, metrics, equity, trades, rejection reason, trial number.
 
 ## Allocator
 - K ≤ 6 live strategies, inverse-vol weights, ≤ 30% of book each, scaled by regime.
-- Shadow mode: every candidate is simulated on live prices with zero capital.
-- Nightly: demote on a drawdown breach or a live-vs-backtest z < −2; promote if a strategy passes
-  validation and its shadow results don't contradict the backtest. Log every reason.
+- Pipeline roles (D-033), all deterministic: **lab** (genetic search every 3 h, skips tested genomes)
+  → **shadow** ($0, simulated on live prices) → **probation** (25% weight, 20 sessions) → **live**.
+  The **risk officer** runs every trade run and cuts on DD > min(10%, max(3%, 1.5× backtest DD)) or
+  z < −2, selling that run; then a 20-session cooldown. Outcomes feed a Beta/Thompson **scoreboard**
+  that sets the lab's budget per group. Log every reason. Thresholds live in `config.pipeline`,
+  `config.risk_officer`, `config.lab` and `config.scoreboard`.
 - Per-strategy virtual sub-ledgers, netted into a single order per symbol per broker.
 
 ## Workflows
 - `trade.yml` cron `7,22,37,52 13-21 * * 1-5`, exits fast when NYSE and TSX are both closed, 10-min timeout.
 - `research.yml` 22:13 UTC Mon–Fri plus Sat 15:13 UTC (deep run), 120-min timeout.
+- `lab.yml` at :43 every 3 h (01–19 UTC), 75-min timeout, sharing research's concurrency group.
 - `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
 - All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
-  minutes logged to the DB. Budget: under 1,500 of the ~2,000 free private-repo minutes per month;
-  automatically reduce research depth if on pace to go over.
+  minutes logged to the DB. Public repo: standard runners are free and no budget applies (keep a
+  commit at least every 60 days, or GitHub disables the schedules). Private repo: stay under
+  `actions.target_minutes`, with research depth reduced and the lab skipped if on pace to go over.
 
 ## Dashboard (`/web`)
 - Next.js App Router, TypeScript, Tailwind, lightweight-charts, SWR. Supabase is reached only from
@@ -115,8 +123,8 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Mobile (<768px): a single column, the command bar kept, tables scroll horizontally.
 
 ## Timeline (2026)
-- Dec 10–11 build · Dec 12–13 Day 0 research · Dec 14–18 live (Dec 18 = triple-witching/rebalance)
-  · Dec 19 verdict. Don't start during Dec 21–Jan 1 without telling Kai.
+- Dec 10–11 build · Dec 12–13 Day 0 research · Dec 14–18 live (Dec 18 = triple-witching/rebalance,
+  checkpoint 1, flat at the close) · pause Dec 19 – Jan 3 · resume Jan 4, weekly checkpoints, open-ended.
 
 ## Working style
 - Short milestone summaries. When Kai must act, give a numbered checklist with exact clicks, then stop.

@@ -126,3 +126,53 @@ Format: **D-NNN (date): decision.** Reason.
   runs that ended `ok`, `skipped` or `halted` (a deliberate safety stop) count as completed; `error`
   and never-finished runs do not. The verdict is written once, by the first research run after the
   last test session closes, and a rerun replaces it.
+- **D-033 (2026-12-10): Multi-role strategy pipeline and a continuous test.** At Kai's request the
+  engine runs as four deterministic roles. There is no LLM anywhere; "agent" here means a scheduled job
+  with a fixed rule.
+  - **Lab (generator)**, `lab.yml` every 3 h, `research_run --lab`: a genetic search of
+    `lab.budget_per_run` variants (scaled by the minutes budget on a private repo). It skips genomes
+    already in the new `trials` table and counts every trial toward the DSR correction.
+  - **Incubator**: candidate → **shadow** (zero capital, simulated on live prices) → **probation**
+    (25% of its inverse-vol weight for 20 sessions) → **live**.
+    - Seats: `max_shadow` 20 in shadow, at most 3 per group.
+    - Probation needs ≥ 10 shadow sessions (2 for a strict pass), a forward-vs-backtest z ≥ −0.5,
+      a screen that still passes, a free capital slot (K ≤ 6), and correlation < 0.7 with every
+      capital holder.
+    - Live needs ≥ 20 probation sessions and z ≥ 0 over the whole forward record.
+    - Shadow retires on z < −2 or after 40 sessions.
+    - The inverse-vol baseline holds capital only while nothing else does.
+  - **Risk officer**, every trade run (15 min), replacing the nightly demotion. It cuts a probation
+    or live strategy when its forward drawdown exceeds min(10%, max(3%, 1.5 × backtest max DD)), or
+    when its z < −2 after ≥ 3 sessions. The cut strategy's shares are sold that same run as intraday
+    orders. It then waits out a 20-session cooldown.
+  - **Feedback**: a Beta(α, β) score per family / generated group, with decay 0.98 per run and
+    weights in `config.scoreboard`. It is updated from screen results, probation, graduation, cuts and
+    retirements. Lab budgets come from Thompson sampling with a 5% exploration floor. The nightly
+    run's Optuna trials per family use the same scores.
+  - **Deviation from SPEC §8 "promote only if"**: a strategy can now get *capital* without clearing
+    the strict bar (OOS Sharpe > 1, DSR > 0.95, PBO < 0.3 …). It needs the looser screen
+    (`pipeline.screen`: OOS Sharpe > 0.5, DD < 25%, PBO < 0.5, ≥ 30 trades, profitable at 2× costs)
+    *plus* 10 sessions of forward evidence that do not contradict the backtest. It then starts at a
+    quarter weight. Why: Day 0 showed the strict bar passes nothing (405 trials, best OOS Sharpe
+    1.04, SR0 ≈ 2.8 inflated by a fat left tail). Forward shadow evidence is not exposed to the
+    multiple-testing bias that DSR corrects. The strict bar still applies to a direct Day 0
+    promotion and fast-tracks a strategy through shadow.
+  - **Continuous window** (`test_window.mode: continuous`): every session from the start date,
+    open-ended. It skips `pauses` (2026-12-19 … 2027-01-03), and the book goes flat at the close of
+    the last session before a pause.
+    - Checkpoint verdicts ("CHECKPOINT k VERDICT", the D-032 template) are written after the 5th
+      session, every week's last session, and the last session before a break. Each is written once.
+    - `jobs.window --finished` stays false while there is no `test_end_date`, so `trade.yml` is never
+      switched off automatically.
+  - **Storage**: equity and trade detail are stored only for strategies that pass the screen or hold
+    a seat; every other trial is one `trials` row. Engine and dashboard reads page past PostgREST's
+    1000-row cap.
+  - **Actions minutes**: standard runners are free on a public repo (checked, research/NOTES.md), so
+    `REPO_PRIVATE=false` turns the budget off. Unknown visibility counts as private, and there the lab
+    steps aside when the month is on pace to exceed `actions.target_minutes`. GitHub disables a public
+    repo's schedules after 60 days without repository activity: someone must commit, or re-enable
+    them, at least every 60 days.
+  - **Bugs fixed on the way**:
+    - Demoted strategies' shares were never sold. Books held by a strategy without capital now wind
+      down.
+    - `max_dd` ignored a loss on the first day.

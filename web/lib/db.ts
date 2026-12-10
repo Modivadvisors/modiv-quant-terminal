@@ -53,6 +53,8 @@ function mockQuery(table: string, q: Query): Row[] {
   return rows;
 }
 
+const PAGE = 1000;
+
 function enc(v: string | number | boolean | null): string {
   if (v === null) return "is.null";
   return `eq.${typeof v === "boolean" ? String(v) : encodeURIComponent(String(v))}`;
@@ -69,13 +71,21 @@ async function restQuery(table: string, q: Query): Promise<Row[]> {
   for (const [k, v] of Object.entries(q.gte || {})) p.push(`${k}=gte.${encodeURIComponent(String(v))}`);
   for (const [k, v] of Object.entries(q.lt || {})) p.push(`${k}=lt.${encodeURIComponent(String(v))}`);
   if (q.order) p.push(`order=${q.order}`);
-  if (q.limit) p.push(`limit=${q.limit}`);
-  const res = await fetch(`${base}/rest/v1/${table}?${p.join("&")}`, {
-    headers: { apikey: key, Authorization: `Bearer ${key}` },
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`${table}: HTTP ${res.status}`);
-  return (await res.json()) as Row[];
+  // PostgREST caps a response at its max-rows setting (1000 on Supabase by default), so read in pages.
+  const want = q.limit ?? Infinity;
+  const out: Row[] = [];
+  while (out.length < want) {
+    const size = Math.min(PAGE, want - out.length);
+    const res = await fetch(`${base}/rest/v1/${table}?${[...p, `limit=${size}`, `offset=${out.length}`].join("&")}`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`${table}: HTTP ${res.status}`);
+    const page = (await res.json()) as Row[];
+    out.push(...page);
+    if (page.length < size) break;
+  }
+  return out;
 }
 
 export async function q(table: string, query: Query = {}): Promise<Row[]> {

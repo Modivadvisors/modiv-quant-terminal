@@ -14,14 +14,22 @@ export default function MainPanel({ go }: { go: (s: Screen) => void }) {
       <span className={cls(p?.usd)}>{p ? `${sgnUsd(p.usd)}  ${pct(p.pct, 2, true)}` : "—"}</span>
     </div>
   );
-  const day = Math.min(d.day, d.days);
+  const w = d.window || {};
+  const cont = w.mode === "continuous";
+  const day = cont ? d.day : Math.min(d.day, d.days);
+  const big = d.day === 0 ? "DAY 0" : w.pause ? "PAUSED" : cont ? `SESSION ${d.day}` : `DAY ${day} OF ${d.days}`;
+  const sub = d.day === 0 ? `LIVE TEST STARTS ${d.sessions[0] ?? "—"}`
+    : w.pause ? `HOLIDAY PAUSE ${w.pause[0]} → ${w.pause[1]} · RESUMES ${w.resumes ?? "—"}`
+    : cont ? `CONTINUOUS SINCE ${w.start} · NEXT CHECKPOINT ${w.nextCheckpoint ?? "—"}`
+    : d.day > d.days ? "TEST COMPLETE — SEE RPT <GO>" : `SESSIONS ${d.sessions[0]} → ${d.sessions[d.sessions.length - 1]}`;
   const tot = (d.sleeves.us || 0) + (d.sleeves.ca || 0);
   return (
     <div className="grid-main">
       <Panel title="TEST WINDOW" style={{ gridColumn: "span 3" }}>
         <div className="text-center py-2">
-          <div className="amb font-bold" style={{ fontSize: 34, lineHeight: 1.1 }}>{d.day === 0 ? "DAY 0" : `DAY ${day} OF ${d.days}`}</div>
-          <div className="mut">{d.day === 0 ? `LIVE TEST STARTS ${d.sessions[0] ?? "—"}` : d.day > d.days ? "TEST COMPLETE — SEE RPT <GO>" : `SESSIONS ${d.sessions[0]} → ${d.sessions[d.sessions.length - 1]}`}</div>
+          <div className="amb font-bold" style={{ fontSize: 34, lineHeight: 1.1 }}>{big}</div>
+          <div className="mut">{sub}</div>
+          {cont && !w.pause && w.nextPause && <div className="mut">NEXT PAUSE {w.nextPause[0]} → {w.nextPause[1]} (FLAT BEFORE)</div>}
         </div>
         <Kv k="EQUITY (USD)" v={usd(d.equity, 2)} className="text-[15px] font-semibold" />
         <Kv k="START" v={usd(d.startingUsd)} />
@@ -58,16 +66,17 @@ export default function MainPanel({ go }: { go: (s: Screen) => void }) {
           </>
         ) : <Empty>NO REGIME YET</Empty>}
       </Panel>
-      <Panel title="LIVE STRATEGIES" right="P&L TODAY / TOTAL" style={{ gridColumn: "span 6" }}>
+      <Panel title="STRATEGIES WITH CAPITAL" right="LIVE + PROBATION · P&L TODAY / TOTAL" style={{ gridColumn: "span 6" }}>
         {d.live.length ? (
           <Table rows={d.live} keyOf={(r: any) => r.id} onRow={(r: any) => go({ code: "STRAT", arg: r.id })} cols={[
             { k: "id", h: "STRATEGY", l: true, r: (r: any) => <span className="amb">{r.name || r.id}</span> },
+            { k: "st", h: "STAGE", l: true, r: (r: any) => <span className={r.status === "live" ? "up" : "amb"}>{String(r.status || "").toUpperCase()}</span> },
             { k: "f", h: "FAMILY", l: true, hideSm: true, r: (r: any) => r.family },
             { k: "a", h: "ALLOC", r: (r: any) => usd(r.alloc), v: (r: any) => r.alloc },
             { k: "t", h: "TODAY", r: (r: any) => <span className={cls(r.pnlToday)}>{sgnUsd(r.pnlToday)}</span>, v: (r: any) => r.pnlToday },
             { k: "p", h: "TOTAL", r: (r: any) => <span className={cls(r.pnlTotal)}>{sgnUsd(r.pnlTotal)}</span>, v: (r: any) => r.pnlTotal },
           ]} />
-        ) : <Empty>NO LIVE STRATEGIES. DAY 0 RESEARCH PROMOTES THEM.</Empty>}
+        ) : <Empty>NO STRATEGIES WITH CAPITAL. RESEARCH PROMOTES THEM FROM SHADOW.</Empty>}
       </Panel>
       <Panel title="LAST 10 TRADES" style={{ gridColumn: "span 8" }}>
         {d.trades.length ? (

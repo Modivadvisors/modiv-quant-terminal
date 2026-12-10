@@ -10,11 +10,11 @@ const COMMANDS = `
 | \`<TICKER> US <GO>\` / \`<TICKER> CN <GO>\` | | Security page, e.g. \`SPY US\`, \`RY CN\`: chart with MA/Bollinger/RSI, signals, our position and orders, interlisted check |
 | \`PORT <GO>\` | F4 | Positions blotter, exposures, cash, reserved USD, FX transfers |
 | \`TRD <GO>\` | F5 | Every order and fill with slippage; click a row for the full written reason |
-| \`STRAT <GO>\` / \`STRAT <id> <GO>\` | F6 | Leaderboard of live + shadow strategies / one strategy's rules, lineage and curves |
+| \`STRAT <GO>\` / \`STRAT <id> <GO>\` | F6 | Pipeline counts, leaderboard (live, probation, shadow, recent cuts) and the generator's feedback scoreboard / one strategy's rules, lineage and curves |
 | \`BT <GO>\` | F7 | Backtest lab: every variant tested, walk-forward segments, trials counter |
 | \`RISK <GO>\` | F8 | Drawdown, VaR/CVaR, vol, betas, correlations, limit use, kill switch |
 | \`LOG <GO>\` | F9 | Run history and the event log |
-| \`RPT <GO>\` | F10 | Daily reports and the final verdict (PDF export) |
+| \`RPT <GO>\` | F10 | Daily reports and the weekly checkpoint verdicts (PDF export) |
 | \`CFG <GO>\` | | Read-only config, limits, universe and events |
 
 Keys: \`/\` focuses the command line, **Tab** completes, **↑/↓** walks the history or the suggestions, **Esc** clears. Data refreshes every 30 s while NYSE or TSX is open and every 5 min otherwise.
@@ -22,7 +22,7 @@ Keys: \`/\` focuses the command line, **Tab** completes, **↑/↓** walks the h
 
 const METHOD = `
 ## What this is
-A $100,000 **paper** book (no real money, ever): 70% US on Alpaca's paper API, 30% Canada in an internal TSX simulator. On Day 0 a research run tests strategies on history and promotes the ones that survive; then it trades five live sessions (Dec 14–18, 2026) with no human input, and a template writes the verdict. There is no AI language model anywhere in the trading loop or the reports: every number comes from a formula in the code.
+A $100,000 **paper** book (no real money, ever): 70% US on Alpaca's paper API, 30% Canada in an internal TSX simulator. On Day 0 a research run tests strategies on history and promotes the ones that survive; then it trades every session from Dec 14, 2026 with no human input. It pauses flat for the holidays (Dec 19 – Jan 3) and a template writes a checkpoint verdict every week. There is no AI language model anywhere in the trading loop or the reports: every number comes from a formula in the code.
 
 ## Walk-forward testing
 A backtest that tunes its parameters on the same data it is scored on will always look good. Walk-forward avoids that: fit on 3 years, then trade the **next 6 months** with those settings frozen, then roll forward 6 months and repeat. Only the stitched-together out-of-sample (OOS) months count. OOS starts in 2018, so every strategy is judged through the 2020 crash and the 2022 bear market. Signals use bar *t*'s close and fill at bar *t+1*'s open; a deliberately leaky "canary" strategy must fail the look-ahead test, which proves the test can catch leaks.
@@ -42,10 +42,10 @@ Strategies are built from a grammar: **ENTRY** and **EXIT** rules made of 40+ pr
 US: slippage of max(5 bps, half the spread) plus a square-root market-impact term above 1% of 15-minute volume, $0 commission. Canada: max(8 bps, half the spread), $0 commission (with a $4.95-per-trade scenario in the verdict), plus 5 bps extra when filling on delayed quotes. Moving USD into the CA sleeve costs 1.5% FX, compared against Norbert's Gambit (about 0.1%). Every strategy is re-run at 2× costs.
 
 ## Allocation and risk
-At most 6 live strategies, weighted by inverse volatility, each ≤ 30% of the book, scaled by the regime (RISK-ON 1.0, NEUTRAL 0.75, RISK-OFF 0.4). Each strategy has its own virtual sub-ledger; orders are netted to one per symbol per broker. Hard limits: long-only, no leverage, ≤ 15% per stock, ≤ 25% per ETF, ≤ 30% per sector, gross ≤ 100% per sleeve. A −3% day flattens and halts until the next session; a −7% week halts until Kai re-enables trading. Candidates run in **shadow** (simulated on live prices, zero capital); each night live strategies are demoted on a 10% drawdown or a live-vs-backtest z-score below −2.
+At most 6 live strategies, weighted by inverse volatility, each ≤ 30% of the book, scaled by the regime (RISK-ON 1.0, NEUTRAL 0.75, RISK-OFF 0.4). Each strategy has its own virtual sub-ledger; orders are netted to one per symbol per broker. Hard limits: long-only, no leverage, ≤ 15% per stock, ≤ 25% per ETF, ≤ 30% per sector, gross ≤ 100% per sleeve. A −3% day flattens and halts until the next session; a −7% week halts until Kai re-enables trading. The pipeline has four roles, all deterministic. The **lab** runs a genetic search every 3 hours, steered by a feedback scoreboard. **Shadow** simulates each candidate on live prices with zero capital. **Probation** trades at 25% weight for 20 sessions before a strategy goes fully **live**. The **risk officer** checks every 15-minute run and cuts a strategy whose drawdown passes 1.5× its backtest max (3–10% band), or whose forward-vs-backtest z-score falls below −2; its positions are sold the same run. Cuts and graduations feed back into the scoreboard.
 
 ## Known limitations
-- **Five days is a tiny sample.** Live Sharpe and z-scores over 5 days are mostly noise; the verdict says so.
+- **A few weeks is a small sample.** Forward Sharpe and z-scores over a few weeks are mostly noise; the checkpoint verdicts say so.
 - **Survivorship bias:** the universe is today's names; delisted losers are missing, so single-stock backtests are biased upward.
 - **The TSX sleeve is simulated** on ~15-minute-delayed Yahoo quotes. Fills are realistic, not real, and land one run late.
 - **Paper fills are generous:** Alpaca paper ignores queue position and market impact.

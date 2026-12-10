@@ -2,7 +2,7 @@
 // next to it so a figure on screen traces back to a row and a line of code.
 import "server-only";
 import { q, settings, num, Row } from "./db";
-import { etDate, marketStatus, nextTradeRun, testSessions, anyOpen, session } from "./calendar";
+import { etDate, marketStatus, nextTradeRun, testWindow, anyOpen, session } from "./calendar";
 import { yahooChart } from "./yahoo";
 
 const DAY = 86_400_000;
@@ -127,9 +127,21 @@ export async function main() {
   const { config } = cfgOf(st);
   const start: string = st.test_start_date || config.test_window?.start_date || "2026-12-14";
   const nDays: number = Number(st.test_trading_days || config.test_window?.trading_days || 5);
-  const sess = testSessions(start, nDays);
+  const tw = testWindow({
+    start, n: nDays, mode: st.test_mode || config.test_window?.mode || "fixed",
+    end: st.test_end_date ?? config.test_window?.end_date ?? null,
+    pauses: st.test_pauses ?? config.test_window?.pauses ?? [],
+  });
+  const sess = tw.sessions;
   const today = etDate(now);
   const done = sess.filter((d) => d < today || (d === today && session("US", d)! && now >= session("US", d)!.open)).length;
+  const nextCp = tw.checkpoints.find((d) => d >= today) ?? null;
+  const pauseNow = tw.pauses.find(([a, b]) => today >= a && today <= b) ?? null;
+  const pauseNext = tw.pauses.find(([a]) => a > today) ?? null;
+  const window = {
+    mode: tw.mode, start, nextCheckpoint: nextCp, checkpointsDone: tw.checkpoints.filter((d) => d < today).length,
+    pause: pauseNow, nextPause: pauseNext, resumes: pauseNow ? sess.find((d) => d > pauseNow[1]) ?? null : null,
+  };
   const startingUsd: number = config.capital?.starting_usd ?? 100_000;
 
   const since = new Date(new Date(`${start}T00:00:00Z`).getTime() - 7 * DAY).toISOString();
@@ -138,7 +150,7 @@ export async function main() {
     q("equity_curve", { eq: { scope: "us" }, order: "ts.desc", limit: 1 }),
     q("equity_curve", { eq: { scope: "ca" }, order: "ts.desc", limit: 1 }),
     q("regime", { order: "ts.desc", limit: 1 }),
-    q("strategy_status", { eq: { status: "live" } }),
+    q("strategy_status", { inList: { status: ["live", "probation"] } }),
     q("events_log", { inList: { level: ["WARN", "ERROR", "CRITICAL"] }, gte: { ts: new Date(now.getTime() - 3 * DAY).toISOString() }, order: "ts.desc", limit: 12 }),
     q("fills", { order: "ts.desc", limit: 10 }),
   ]);
@@ -179,7 +191,7 @@ export async function main() {
       const v = rows.length ? Number(rows[rows.length - 1].equity_usd) : null;
       const open = asOf(rows, etMidnightUtc(now) - 1, "equity_usd") ?? 0;
       const meta = (await q("strategies", { eq: { strategy_id: s.strategy_id }, select: "strategy_id,name,family" }))[0] || {};
-      return { id: s.strategy_id, name: meta.name, family: meta.family, pnlToday: v === null ? null : v - open, pnlTotal: v,
+      return { id: s.strategy_id, status: s.status, name: meta.name, family: meta.family, pnlToday: v === null ? null : v - open, pnlTotal: v,
                alloc: rows.length ? num(rows[rows.length - 1].alloc_usd) : null };
     }),
   );
@@ -197,7 +209,7 @@ export async function main() {
   }));
 
   return {
-    day: done, days: nDays, sessions: sess, startingUsd,
+    day: done, days: tw.mode === "fixed" ? nDays : null, sessions: tw.mode === "fixed" ? sess : sess.slice(0, 1), window, startingUsd,
     equity: last, pnl: { today: pnl(dayOpen), week: pnl(weekOpen), total: pnl(startingUsd) },
     sleeves: { us: us[0] ? num(us[0].equity_usd) : null, ca: ca[0] ? num(ca[0].equity_usd) : null, caCad: ca[0] ? num(ca[0].equity_cad) : null, usdcad: us[0] ? num(us[0].usdcad) : null },
     regime: regime[0] ? { label: regime[0].label, ts: regime[0].ts, components: regime[0].components } : null,
@@ -398,27 +410,44 @@ async function liveStats(sid: string, bt: Row | undefined) {
   return { pnl, sharpe, z, days: r.length, curve: rows.map((x) => ({ t: new Date(x.ts).getTime() / 1000, v: Number(x.equity_usd), alloc: num(x.alloc_usd) })) };
 }
 
+const STAGES = ["live", "probation", "shadow", "cut", "retired"] as const;
+
 export async function strat() {
-  const [statuses, strategies, bts] = await Promise.all([
-    q("strategy_status"), q("strategies", { select: "strategy_id,name,family,origin,parent_id,timeframe,execution,shadow_only,metrics" }),
-    q("backtests", { order: "created_at.desc", limit: 5000, select: "backtest_id,strategy_id,oos_sharpe,dsr,pbo,max_dd,trades,fragile,passed,created_at,metrics" }),
+  const [statuses, st, trials] = await Promise.all([
+    q("strategy_status"), settings(),
+    q("trials", { gte: { created_at: new Date(Date.now() - 86400000).toISOString() }, select: "trial_no,accepted,grp", limit: 20000 }),
   ]);
+  const norm = (s: string) => (s === "demoted" ? "cut" : s); // legacy name (D-033)
+  const counts = Object.fromEntries(STAGES.map((k) => [k, statuses.filter((s) => norm(s.status) === k).length]));
+  // seated strategies in full, plus the 15 most recent of each exit stage
+  const recent = (k: string) => statuses.filter((s) => norm(s.status) === k)
+    .sort((a, b) => String(b.since).localeCompare(String(a.since))).slice(0, 15);
+  const shown = [...statuses.filter((s) => ["live", "probation", "shadow"].includes(s.status)), ...recent("cut"), ...recent("retired")];
+  const ids = shown.map((s) => s.strategy_id);
+  const [strategies, bts] = ids.length ? await Promise.all([
+    q("strategies", { inList: { strategy_id: ids }, select: "strategy_id,name,family,origin,parent_id,timeframe,execution,shadow_only,metrics" }),
+    q("backtests", { inList: { strategy_id: ids }, order: "created_at.desc", select: "backtest_id,strategy_id,oos_sharpe,dsr,pbo,max_dd,trades,fragile,passed,created_at,metrics" }),
+  ]) : [[], []];
   const sm = Object.fromEntries(strategies.map((s) => [s.strategy_id, s]));
   const bm: Record<string, Row> = {};
   for (const b of bts) if (!bm[b.strategy_id]) bm[b.strategy_id] = b;
   const rows = await Promise.all(
-    statuses.filter((s) => s.status === "live" || s.status === "shadow" || s.status === "demoted").map(async (s) => {
+    shown.map(async (s) => {
       const b = bm[s.strategy_id];
       const ls = await liveStats(s.strategy_id, b);
       const m = sm[s.strategy_id] || {};
-      return { id: s.strategy_id, status: s.status, since: s.since, reason: s.reason, family: m.family, name: m.name, origin: m.origin,
+      return { id: s.strategy_id, status: norm(s.status), since: s.since, reason: s.reason, family: m.family, name: m.name, origin: m.origin,
         oosSharpe: num(b?.oos_sharpe), dsr: num(b?.dsr), pbo: num(b?.pbo), maxDd: num(b?.max_dd), trades: num(b?.trades), fragile: !!b?.fragile,
         liveSharpe: ls.sharpe, livePnl: ls.pnl, z: ls.z, liveDays: ls.days };
     }),
   );
-  const order: Record<string, number> = { live: 0, shadow: 1, demoted: 2 };
+  const order: Record<string, number> = Object.fromEntries(STAGES.map((k, i) => [k, i]));
   rows.sort((a, b) => order[a.status] - order[b.status] || (b.oosSharpe ?? -9) - (a.oosSharpe ?? -9));
-  return { rows };
+  // feedback scoreboard (engine/quant/generator/scoreboard.py): posterior mean α/(α+β) per group
+  const fs: Record<string, any> = st.family_scores || {};
+  const scoreboard = Object.entries(fs).map(([group, v]) => ({ group, score: v.alpha / (v.alpha + v.beta), alpha: v.alpha, beta: v.beta, n: v.n || {} }))
+    .sort((a, b) => b.score - a.score);
+  return { rows, counts, scoreboard, trials24h: { n: trials.length, accepted: trials.filter((t) => t.accepted).length } };
 }
 
 export async function stratDetail(id: string) {
@@ -471,7 +500,7 @@ export async function risk() {
   const [rm, eq, liveSt, acct] = await Promise.all([
     q("risk_metrics", { order: "ts.desc", limit: 1 }),
     q("equity_curve", { eq: { scope: "total" }, order: "ts.asc", limit: 20000, select: "ts,equity_usd" }),
-    q("strategy_status", { eq: { status: "live" } }),
+    q("strategy_status", { inList: { status: ["live", "probation"] } }),
     q("events_log", { eq: { category: "account" }, order: "ts.desc", limit: 1 }),
   ]);
   // drawdown of the consolidated book (every run): equity / running peak − 1

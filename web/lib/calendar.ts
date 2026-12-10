@@ -44,9 +44,45 @@ export function fmtEt(d: Date): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
 }
 
-/** US sessions from `start` (YYYY-MM-DD), `n` of them: the live test window. */
+/** US sessions from `start` (YYYY-MM-DD), `n` of them: a fixed-length test window. */
 export function testSessions(start: string, n: number): string[] {
   return Object.keys(CAL.US).filter((d) => d >= start).sort().slice(0, n);
+}
+
+export type TestWindow = {
+  mode: "fixed" | "continuous";
+  sessions: string[]; // every session in the window (continuous: up to the end of the bundled calendar)
+  checkpoints: string[];
+  pauses: [string, string][];
+};
+
+/** The Monday of a date's week (YYYY-MM-DD): sessions in the same week share it. */
+const isoWeek = (d: string): string => {
+  const t = new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
+  return t.toISOString().slice(0, 10);
+};
+
+/** The same window the engine uses (engine/jobs/window.py, D-033): continuous mode runs every session
+ *  from `start` to `end` (open-ended if null) minus the pauses; checkpoints are the Nth session, every
+ *  week's last session and the last session before a break. */
+export function testWindow(o: { start: string; n: number; mode?: string; end?: string | null; pauses?: [string, string][] }): TestWindow {
+  const pauses = o.pauses || [];
+  if (o.mode !== "continuous") {
+    const s = testSessions(o.start, o.n);
+    return { mode: "fixed", sessions: s, checkpoints: s.length ? [s[s.length - 1]] : [], pauses };
+  }
+  const all = Object.keys(CAL.US).sort();
+  const sess = all.filter((d) => d >= o.start && (!o.end || d <= o.end) && !pauses.some(([a, b]) => d >= a && d <= b));
+  const inSess = new Set(sess);
+  const cps = new Set<string>();
+  if (sess.length >= o.n) cps.add(sess[o.n - 1]);
+  sess.forEach((d, i) => {
+    const nextCal = all[all.indexOf(d) + 1];
+    const lastOfWeek = i + 1 === sess.length ? !!o.end : isoWeek(sess[i + 1]) !== isoWeek(d);
+    if (lastOfWeek || (nextCal && !inSess.has(nextCal) && i + 1 < sess.length)) cps.add(d);
+  });
+  return { mode: "continuous", sessions: sess, checkpoints: [...cps].sort(), pauses };
 }
 
 /** Next scheduled trade run (cron 7,22,37,52 14-20 + 7 21, Mon–Fri, UTC). */

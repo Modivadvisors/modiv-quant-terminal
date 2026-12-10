@@ -2,8 +2,17 @@
 
 A systematic **paper-trading** research engine for US and Canadian (TSX) equities, with a
 terminal-style dashboard. It starts with $100,000 USD of paper capital, runs a Day 0 research pass
-(backtests plus engine-generated strategy variants under strict validation), paper-trades the
-survivors for one week, then produces a statistically honest verdict.
+(backtests plus engine-generated strategy variants under strict validation), then paper-trades
+continuously, with a holiday pause, and writes a statistically honest checkpoint verdict every week.
+
+It runs as four deterministic roles (no LLM anywhere; see D-033):
+
+| Role | Runs | Does |
+|------|------|------|
+| **Lab** | `lab.yml`, every 3 h | Genetic search for new variants, steered by the feedback scoreboard; skips anything already tested; counts every trial |
+| **Incubator** | trade + research runs | candidate → shadow ($0, simulated) → probation (25% weight, 20 sessions) → live |
+| **Risk officer** | every 15-min trade run | Cuts a strategy on a drawdown past 1.5× its backtest max (3–10% band) or a z-score < −2, and sells the same run |
+| **Reporter / feedback** | nightly research run | Daily report and weekly checkpoint verdicts; scores each strategy group's outcomes (Beta/Thompson) so the lab spends more time where strategies survive |
 
 > **Paper only.** There is no live-money code path. The engine refuses to start unless it is
 > pointed at Alpaca's paper endpoint.
@@ -37,7 +46,8 @@ GitHub Actions (trade every ~15 min / research nightly)
 | 6 | Ledger, FX, brokers, risk, allocator + tests | ✅ |
 | 7 | Supabase migrations + GitHub Actions | ✅ |
 | 8 | Dashboard (all panels, auth, mobile) | ✅ |
-| 9 | Final verdict generator, Vercel project | ✅ code · ⏳ needs the secrets below |
+| 9 | Verdict generator, Vercel project, Day 0 research | ✅ (Day 0 ran 2026-12-10: 405 trials, baseline live) |
+| 10 | Multi-role pipeline: lab, probation, risk officer, feedback, continuous test | ✅ |
 
 ## Setup (what's already done, and what still needs Kai)
 
@@ -66,8 +76,13 @@ $100,000 ±1% and halts with a log entry if it isn't.
 - **Pause trading:** set `TRADING_ENABLED` to `false` in the Supabase `settings` table.
 - **Emergency stop:** GitHub → Actions → **kill** → *Run workflow*. This flattens both sleeves and halts.
 - **Local:** `make test`, `make trade-dry`, `make research`, `make dev`.
-- **Verdict:** the first research run after the last test session closes writes `final_report`
-  (template-generated, no LLM). It appears in the RPT panel.
+- **Verdicts:** after every checkpoint (the 5th session, each week's last session, and the last
+  session before a pause) the next research run writes a `final_report` row titled
+  "CHECKPOINT k VERDICT" (template-generated, no LLM). They appear in the RPT panel.
+- **End the test:** set `test_end_date` in `settings`; the final verdict follows that session, and
+  `trade.yml` switches itself off.
+- **Public repo housekeeping:** GitHub disables scheduled workflows in a public repo after 60 days
+  without a commit. Push something, or re-enable them in the Actions tab.
 
 ## Known limitations
 
@@ -76,6 +91,6 @@ These are written up fully in the verdict report.
 - The universe is today's tickers, so backtests carry **survivorship bias** (an upward bias).
 - TSX quotes come from yfinance and may be delayed. CA fills are simulated, never real.
 - Alpaca paper accounts get IEX data only, a thin slice of US volume.
-- Five trading days cannot establish statistical significance.
+- A few weeks of trading cannot establish statistical significance; the checkpoints say so.
 - Fully automated TSX order entry is likely **not available** to Canadian retail investors (see
   SPEC §12). The CA sleeve is a research simulation.
