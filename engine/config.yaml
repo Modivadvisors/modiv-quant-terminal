@@ -85,6 +85,8 @@ validation:
   test_months: 6
   oos_start: "2018-01-01"       # first OOS test window (so OOS covers 2020 crash and 2022 bear)
   search_end: "2017-12-31"      # genetic search fitness uses only data up to here
+  intraday_search_end: "2019-12-31"  # 15-min SIP history starts 2018, so intraday params are fitted on 2018-19
+  intraday_oos_start: "2020-01-01"   # ...and judged OOS from 2020 (still covers the 2020 crash and the 2022 bear)
   purge_days: 5                 # label horizon for the weekly ML ranker
   embargo_days: 5
   pbo_blocks: 16                # CSCV S
@@ -109,6 +111,8 @@ generator:
   diversity_penalty: 0.25       # fitness penalty × max |corr| with already-accepted variants
   optuna_trials_per_family: 20
   seed: 20261210
+  min_is_trades: 30             # genomes with fewer in-sample round trips get fitness −∞ (still counted)
+  min_is_fitness: 0.3           # in-sample Sharpe (after diversity penalty) needed to enter the elite
 
 allocator:
   max_live: 6

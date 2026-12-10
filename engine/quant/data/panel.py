@@ -38,9 +38,23 @@ class MarketData:
     aux: pd.DataFrame = field(default_factory=pd.DataFrame)  # date x aux symbol (adjusted close)
     macro: pd.DataFrame = field(default_factory=pd.DataFrame)  # date x macro series (ffilled)
 
+    _px_cache: dict = field(default_factory=dict, repr=False, compare=False)
+
     @property
     def symbols(self) -> list[str]:
         return list(self.close.columns)
+
+    def px(self, name: str = "close") -> pd.DataFrame:
+        """Price field forward-filled across the *other* exchange's sessions (≤5 rows).
+
+        The panel's index is the union of NYSE and TSX sessions, so a US stock has NaN on a
+        TSX-only session (and vice versa). Rolling windows on the raw frame would never reach
+        ``min_periods``; features use this filled view instead. Forward-filling is causal (it only
+        repeats the last known value), so it adds no look-ahead. Leading NaNs (pre-listing) stay.
+        """
+        if name not in self._px_cache:
+            self._px_cache[name] = getattr(self, name).ffill(limit=5)
+        return self._px_cache[name]
 
     @property
     def dates(self) -> pd.DatetimeIndex:

@@ -22,3 +22,28 @@ Format: **D-NNN (date): decision.** Reason.
 - **D-007 (2026-12-10): A dedicated cloud environment `modiv-quant-terminal`** allowlists FRED, Alpaca
   (paper + data), Yahoo Finance, BoC Valet and the Supabase project, so engine code can be tested
   against real data from Claude Code sessions.
+- **D-008 (2026-12-10): Features use a forward-filled price view (`MarketData.px`, ≤5 rows).** The panel's
+  index is the union of NYSE and TSX sessions, so each symbol has NaN on the other exchange's extra
+  sessions. On the raw frame, `rolling(200, min_periods=200)` never filled and the 50/200 trend, RSI(2) and
+  Bollinger families never traded. Forward-filling only repeats the last known price, so it is causal. The
+  backtester still uses the raw frames, so there are no fills or returns on a closed exchange.
+- **D-009 (2026-12-10): Walk-forward design.** Fixed-parameter candidates (base, Optuna, genetic) have
+  parameters chosen only on data ≤ `validation.search_end` (2017-12-31). Their OOS series is every day
+  from `oos_start` (2018-01-01), which is the same as stitching the 3y/6m walk-forward test windows. Per
+  family, a separate "walk-forward" candidate re-picks the best train-window Sharpe among that family's
+  trials every 6 months, and only its stitched test windows are reported. Intraday has no 15-minute
+  history before 2018, so it is fitted on 2018–19 and judged OOS from 2020-01-01. The LightGBM ranker
+  retrains each window, with label purging and a 5-day embargo.
+- **D-010 (2026-12-10): DSR uses N = every backtest ever run, and V = the variance of all trials' OOS
+  Sharpes.** That includes families that fail badly after costs (overnight, intraday), which makes V large.
+  With V ≈ 0.5 and N ≈ 600, the Sharpe a skill-less best trial would show is about 2.2, so an honest
+  Sharpe of 1.0 gets a DSR near 0. This is the strictness the spec asks for (DSR > 0.95), and it is
+  expected that few or no strategies pass. In that case `allocator.baseline_if_none_pass` runs the
+  inverse-vol baseline, and the reason is logged.
+- **D-011 (2026-12-10): PBO (CSCV, S=16) is computed per family** over that family's trials' OOS returns.
+  If a family has fewer than 5 trials, the pool of all trials is used instead. Genetic variants form one family.
+- **D-012 (2026-12-10): Overnight and intraday are judged at the spec's minimum costs** (US slippage of at
+  least 5 bps per side). Both show positive gross edges (overnight SPY Sharpe ≈ 0.9 gross, 2018–2026) that
+  costs remove. They stay in the library as documented negative results rather than being tuned to a
+  lower cost assumption.
+- **D-013 (2026-12-10): The LightGBM ranker uses LightGBM's native API**, so scikit-learn is not a dependency.

@@ -103,26 +103,33 @@ def run_backtest(
 
 
 def extract_trades(held: pd.DataFrame, O: pd.DataFrame, C: pd.DataFrame, execution: str = "open") -> pd.DataFrame:
-    """Round trips: a trade opens when a symbol's held weight goes 0 → >0 and closes when it returns
-    to 0. Entry/exit at the open (or the close for ``execution='close'``)."""
+    """Round trips. ``open``: a trade opens when a symbol's held weight goes 0 → >0 (entry at that
+    day's open) and closes when it returns to 0 (exit at that day's open). ``close`` (overnight):
+    every held night is its own round trip, bought at the close of d and sold at the next open."""
     rows = []
     active = held > 1e-9
+    idx = held.index
     for sym in held.columns:
         a = active[sym].to_numpy()
         if not a.any():
             continue
-        idx = held.index
+        if execution == "close":
+            o_next = O[sym].shift(-1)
+            for s in np.flatnonzero(a):
+                px_in, px_out = C[sym].iloc[s], o_next.iloc[s]
+                done = s + 1 < len(idx) and np.isfinite(px_out)
+                rows.append({"symbol": sym, "entry": idx[s], "exit": idx[s + 1] if done else pd.NaT,
+                             "entry_px": float(px_in), "exit_px": float(px_out) if done else np.nan,
+                             "ret": float(px_out / px_in - 1) if done and px_in else np.nan,
+                             "bars": 1, "open": not done})
+            continue
         starts = np.flatnonzero(a & ~np.r_[False, a[:-1]])
         ends = np.flatnonzero(~a & np.r_[False, a[:-1]])  # first inactive day after a run
-        for i, s in enumerate(starts):
+        for s in starts:
             e = ends[ends > s]
             e = int(e[0]) if len(e) else None
-            if execution == "close":
-                px_in = C[sym].iloc[s]
-                px_out = O[sym].iloc[e] if e is not None else C[sym].iloc[-1]
-            else:
-                px_in = O[sym].iloc[s]
-                px_out = O[sym].iloc[e] if e is not None else C[sym].iloc[-1]
+            px_in = O[sym].iloc[s]
+            px_out = O[sym].iloc[e] if e is not None else C[sym].iloc[-1]
             rows.append({
                 "symbol": sym, "entry": idx[s], "exit": idx[e] if e is not None else pd.NaT,
                 "entry_px": float(px_in), "exit_px": float(px_out),
