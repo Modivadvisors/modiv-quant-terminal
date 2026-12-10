@@ -7,7 +7,7 @@ trade schedule off.
 ``continuous`` mode (the default since D-033): every session from ``test_start_date`` until
 ``test_end_date`` (open-ended while unset), minus the pause windows. Positions are closed at the last
 session before a pause, and a checkpoint verdict is written after every week's last session, after the
-original five-session test, and before every pause.
+first N sessions (the original five), and before every pause.
 
 All values come from the DB ``settings`` table, falling back to ``config.yaml``.
 """
@@ -95,8 +95,8 @@ def finished(cfg: dict, st: dict, now: pd.Timestamp) -> bool:
 
 
 def checkpoints(cfg: dict, st: dict) -> list[pd.Timestamp]:
-    """Sessions after whose close a verdict is written: the end of the original N-session test, the last
-    session of every week, and the last session before every break."""
+    """Sessions after whose close a verdict is written: the last session of every week and the last session
+    before every break, once at least N sessions (``test_trading_days``) have been traded."""
     sess = test_sessions(cfg, st)
     if not len(sess):
         return []
@@ -104,11 +104,11 @@ def checkpoints(cfg: dict, st: dict) -> list[pd.Timestamp]:
         return [sess[-1]]
     n = int(st.get("test_trading_days") or _cfgw(cfg)["trading_days"])
     out = set()
-    if len(sess) >= n:
-        out.add(sess[n - 1])
     cal = get_calendar("US")
     in_sess = set(sess)
     for i, d in enumerate(sess):
+        if i < n - 1:  # no verdict on fewer than N sessions (a Friday start would otherwise get a 1-day verdict)
+            continue
         last_of_week = i + 1 == len(sess) or sess[i + 1].isocalendar()[:2] != d.isocalendar()[:2]
         if last_of_week or cal.next_session(d) not in in_sess:
             out.add(d)

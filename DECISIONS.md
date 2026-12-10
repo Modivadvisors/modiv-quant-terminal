@@ -176,3 +176,10 @@ Format: **D-NNN (date): decision.** Reason.
     - Demoted strategies' shares were never sold. Books held by a strategy without capital now wind
       down.
     - `max_dd` ignored a loss on the first day.
+- **D-034 (2026-12-10): Live paper trading starts Fri Dec 11, not Mon Dec 14 (Kai's call).** It's
+  set in the DB (`settings.test_start_date`); `config.yaml` keeps 2026-12-14 as the fallback default.
+  Starting tomorrow rather than mid-afternoon today lets the evening research run trim the shadow seats
+  first. It also adds a full session before the holiday pause: 6 instead of 5. Checkpoint rule refined:
+  weekly and pre-break verdicts start only once `test_trading_days` (5) sessions have traded, so a Friday
+  start doesn't get a one-session verdict. With a Monday start the schedule is unchanged. Checkpoint 1 =
+  Fri Dec 18 (6 sessions).

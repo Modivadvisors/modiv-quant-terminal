@@ -253,6 +253,13 @@ def test_live_test_window_gate(panel):
     assert cps[0] == pd.Timestamp("2026-12-18") and cps[1] == pd.Timestamp("2027-01-08")  # then every Friday
     assert due_checkpoint(cfg, {}, pd.Timestamp("2026-12-18 22:13", tz="UTC")) == (1, pd.Timestamp("2026-12-18"))
     assert due_checkpoint(cfg, {}, pd.Timestamp("2026-12-18 20:00", tz="UTC")) is None
+    # a Friday start (D-034): no one-session verdict; the first checkpoint needs N sessions
+    fri = {"test_start_date": "2026-12-11"}
+    s_fri = test_sessions(cfg, fri)
+    assert [d.day for d in s_fri[:7]] == [11, 14, 15, 16, 17, 18, 4]
+    assert checkpoints(cfg, fri)[:2] == [pd.Timestamp("2026-12-18"), pd.Timestamp("2027-01-08")]
+    assert in_window(cfg, fri, pd.Timestamp("2026-12-11 15:07", tz="UTC"))
+    assert not in_window(cfg, {}, pd.Timestamp("2026-12-11 15:07", tz="UTC"))
     # an end date makes it finite again
     st_end = {"test_end_date": "2027-03-31"}
     assert finished(cfg, st_end, pd.Timestamp("2027-03-31 21:00", tz="UTC"))

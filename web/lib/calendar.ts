@@ -64,8 +64,8 @@ const isoWeek = (d: string): string => {
 };
 
 /** The same window the engine uses (engine/jobs/window.py, D-033): continuous mode runs every session
- *  from `start` to `end` (open-ended if null) minus the pauses; checkpoints are the Nth session, every
- *  week's last session and the last session before a break. */
+ *  from `start` to `end` (open-ended if null) minus the pauses; checkpoints are every week's last session and
+ *  the last session before a break, once N sessions have been traded. */
 export function testWindow(o: { start: string; n: number; mode?: string; end?: string | null; pauses?: [string, string][] }): TestWindow {
   const pauses = o.pauses || [];
   if (o.mode !== "continuous") {
@@ -76,8 +76,8 @@ export function testWindow(o: { start: string; n: number; mode?: string; end?: s
   const sess = all.filter((d) => d >= o.start && (!o.end || d <= o.end) && !pauses.some(([a, b]) => d >= a && d <= b));
   const inSess = new Set(sess);
   const cps = new Set<string>();
-  if (sess.length >= o.n) cps.add(sess[o.n - 1]);
   sess.forEach((d, i) => {
+    if (i < o.n - 1) return; // no verdict on fewer than N sessions
     const nextCal = all[all.indexOf(d) + 1];
     const lastOfWeek = i + 1 === sess.length ? !!o.end : isoWeek(sess[i + 1]) !== isoWeek(d);
     if (lastOfWeek || (nextCal && !inSess.has(nextCal) && i + 1 < sess.length)) cps.add(d);

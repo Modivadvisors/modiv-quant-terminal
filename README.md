@@ -68,7 +68,7 @@ Still needed. These are secrets, so they're entered by hand and never committed:
 
 Once the GitHub secrets exist, the nightly research workflow (22:13 UTC weekdays, deep run Sat 15:13
 UTC) does the Day 0 research, and the trade workflow starts paper trading on the first test session
-(`settings.test_start_date`, default 2026-12-14). The first trade run checks that Alpaca equity is
+(`settings.test_start_date`, set to 2026-12-11; the config default is 2026-12-14). The first trade run checks that Alpaca equity is
 $100,000 ±1% and halts with a log entry if it isn't.
 
 ## Operating it

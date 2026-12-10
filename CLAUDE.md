@@ -7,7 +7,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - A **paper-trading** quant experiment for Kai (Queen's Commerce, timezone America/Toronto) and an
   interview portfolio piece. Every number must be explainable; every trade carries a written reason.
 - **$100,000 USD** paper book (changed from the spec's $10k, see D-003): **US sleeve 70%** (Alpaca paper) / **CA sleeve 30%** (internal TSX sim).
-- Day 0 research picks strategies; then a **continuous** paper test (Dec 14 onward, holiday pause
+- Day 0 research picks strategies; then a **continuous** paper test (Dec 11 onward, holiday pause
   Dec 19 – Jan 3, flat before it) with template checkpoint verdicts every week (D-033).
 - A separate project from AXIOM. Never touch AXIOM.
 - **Pure quant: no LLM anywhere in the trading loop or the reports.** Statistical ML (LightGBM) is
@@ -123,8 +123,9 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Mobile (<768px): a single column, the command bar kept, tables scroll horizontally.
 
 ## Timeline (2026)
-- Dec 10–11 build · Dec 12–13 Day 0 research · Dec 14–18 live (Dec 18 = triple-witching/rebalance,
-  checkpoint 1, flat at the close) · pause Dec 19 – Jan 3 · resume Jan 4, weekly checkpoints, open-ended.
+- Dec 10 build + Day 0 research · **live from Fri Dec 11** (moved up from Dec 14 at Kai's request, D-034)
+  · Dec 18 = triple-witching, checkpoint 1, flat at the close · pause Dec 19 – Jan 3 · resume Jan 4,
+  weekly checkpoints, open-ended.
 
 ## Working style
 - Short milestone summaries. When Kai must act, give a numbered checklist with exact clicks, then stop.

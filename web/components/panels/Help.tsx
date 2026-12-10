@@ -22,7 +22,7 @@ Keys: \`/\` focuses the command line, **Tab** completes, **↑/↓** walks the h
 
 const METHOD = `
 ## What this is
-A $100,000 **paper** book (no real money, ever): 70% US on Alpaca's paper API, 30% Canada in an internal TSX simulator. On Day 0 a research run tests strategies on history and promotes the ones that survive; then it trades every session from Dec 14, 2026 with no human input. It pauses flat for the holidays (Dec 19 – Jan 3) and a template writes a checkpoint verdict every week. There is no AI language model anywhere in the trading loop or the reports: every number comes from a formula in the code.
+A $100,000 **paper** book (no real money, ever): 70% US on Alpaca's paper API, 30% Canada in an internal TSX simulator. On Day 0 a research run tests strategies on history and promotes the ones that survive; then it trades every session from Dec 11, 2026 with no human input. It pauses flat for the holidays (Dec 19 – Jan 3) and a template writes a checkpoint verdict every week. There is no AI language model anywhere in the trading loop or the reports: every number comes from a formula in the code.
 
 ## Walk-forward testing
 A backtest that tunes its parameters on the same data it is scored on will always look good. Walk-forward avoids that: fit on 3 years, then trade the **next 6 months** with those settings frozen, then roll forward 6 months and repeat. Only the stitched-together out-of-sample (OOS) months count. OOS starts in 2018, so every strategy is judged through the 2020 crash and the 2022 bear market. Signals use bar *t*'s close and fill at bar *t+1*'s open; a deliberately leaky "canary" strategy must fail the look-ahead test, which proves the test can catch leaks.
