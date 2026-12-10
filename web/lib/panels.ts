@@ -391,20 +391,26 @@ export async function trd() {
 }
 
 // ---------------------------------------------------------------------------------------------- STRAT
-async function liveStats(sid: string, bt: Row | undefined) {
+async function liveStats(sid: string, bt: Row | undefined, notional?: number) {
   const rows = await q("equity_curve", { eq: { scope: `strategy:${sid}` }, order: "ts.asc", limit: 10000 });
-  // daily live return = Δ(virtual book value) / capital allocated at the previous day's last run
+  // daily forward return = Δ(virtual book value) / capital allocated at the previous day's last run; shadow
+  // books (no allocation) use the notional they trade: starting capital × max weight (engine forward_returns)
+  if (notional === undefined) {
+    const { config } = cfgOf(await settings());
+    notional = (config.capital?.starting_usd ?? 100_000) * (config.allocator?.max_weight_per_strategy ?? 0.3);
+  }
   const d = dailyLast(rows, "equity_usd");
   const a = dailyLast(rows, "alloc_usd");
   const am = new Map(a.map((x) => [x.day, x.v]));
   const r: number[] = [];
   for (let i = 1; i < d.length; i++) {
-    const cap = am.get(d[i - 1].day);
-    if (cap && cap > 0) r.push((d[i].v - d[i - 1].v) / cap);
+    const a0 = am.get(d[i - 1].day);
+    const cap = a0 && a0 > 0 ? a0 : notional;
+    r.push((d[i].v - d[i - 1].v) / cap);
   }
   const pnl = rows.length ? Number(rows[rows.length - 1].equity_usd) : null;
   const sharpe = r.length >= 3 && std(r) > 0 ? (mean(r) / std(r)) * Math.sqrt(252) : null;
-  // z = (Σ live r − n·μ_bt) / (σ_bt·√n), the same formula the nightly review demotes on (allocator.live_zscore)
+  // z = (Σ live r − n·μ_bt) / (σ_bt·√n), the same formula the nightly review demotes on (lifecycle risk_check / review)
   const mu = num(bt?.metrics?.oos_mean_daily), sd = num(bt?.metrics?.oos_vol_daily);
   const z = r.length && sd ? (r.reduce((x, y) => x + y, 0) - (mu || 0) * r.length) / (sd * Math.sqrt(r.length)) : null;
   return { pnl, sharpe, z, days: r.length, curve: rows.map((x) => ({ t: new Date(x.ts).getTime() / 1000, v: Number(x.equity_usd), alloc: num(x.alloc_usd) })) };
@@ -431,10 +437,12 @@ export async function strat() {
   const sm = Object.fromEntries(strategies.map((s) => [s.strategy_id, s]));
   const bm: Record<string, Row> = {};
   for (const b of bts) if (!bm[b.strategy_id]) bm[b.strategy_id] = b;
+  const { config } = cfgOf(st);
+  const notional = (config.capital?.starting_usd ?? 100_000) * (config.allocator?.max_weight_per_strategy ?? 0.3);
   const rows = await Promise.all(
     shown.map(async (s) => {
       const b = bm[s.strategy_id];
-      const ls = await liveStats(s.strategy_id, b);
+      const ls = await liveStats(s.strategy_id, b, notional);
       const m = sm[s.strategy_id] || {};
       return { id: s.strategy_id, status: norm(s.status), since: s.since, reason: s.reason, family: m.family, name: m.name, origin: m.origin,
         oosSharpe: num(b?.oos_sharpe), dsr: num(b?.dsr), pbo: num(b?.pbo), maxDd: num(b?.max_dd), trades: num(b?.trades), fragile: !!b?.fragile,

@@ -171,8 +171,8 @@ def main() -> int:
             log_actions_minutes(db, float(rng.uniform(1.2, 2.6)), now)
         w.mon_prev = dict(w.mon)
         if day != DAYS[-1]:
-            research(f"{day} 22:13", 10)
             lab(f"{day} 19:43", 12)
+            research(f"{day} 22:13", 10)
         print("day", day, "orders", len(db.tables["orders"]), flush=True)
     fix_times(db)
     tables = {t: clean(rows) for t, rows in db.tables.items()}

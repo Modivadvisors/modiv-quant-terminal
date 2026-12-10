@@ -584,6 +584,9 @@ def test_scoreboard_thompson_floor_decay_and_events(cfg):
     changes = lc.review({k: _st(ev=e, group=k[0]) for k, e in ev.items()}, cfg, NOW, admit_only=True)
     events = lc.scoreboard_events(changes, ev, {"a1": "a", "a2": "a", "b1": "b"}, cfg)
     assert sorted(events) == [("a", "screen_pass"), ("a", "screen_pass"), ("b", "screen_fail")]
+    # a re-test of an already-known strategy is not new evidence
+    again = lc.scoreboard_events([], ev, {"a1": "a", "a2": "a", "b1": "b"}, cfg, fresh={"b1"})
+    assert again == [("b", "screen_fail")]
     sc = sb.update({}, events + [("a", "graduated"), ("b", "cut")], cfg)
     assert sb.mean(sc["a"]) > sb.mean(sc["b"]) and sc["a"]["n"]["screen_pass"] == 2
     rng = np.random.default_rng(0)

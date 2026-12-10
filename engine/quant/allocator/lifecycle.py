@@ -235,11 +235,14 @@ def _num(x) -> float:
 
 
 def scoreboard_events(changes: list[StatusChange], evaluations: dict[str, dict], groups: dict[str, str],
-                      cfg: dict) -> list[tuple[str, str]]:
-    """(group, event) pairs for the feedback scoreboard: every evaluation's screen result plus every
-    lifecycle transition that carries information about a group's quality."""
+                      cfg: dict, fresh: set[str] | None = None) -> list[tuple[str, str]]:
+    """(group, event) pairs for the feedback scoreboard: the screen result of each strategy evaluated for the
+    first time (all of them when ``fresh`` is None) plus every lifecycle transition that carries information
+    about a group's quality."""
     ev_out = []
     for sid, ev in evaluations.items():
+        if fresh is not None and sid not in fresh:
+            continue
         g = groups.get(sid)
         if g:
             ev_out.append((g, "screen_pass" if screen_pass(ev, cfg)[0] else "screen_fail"))

@@ -200,12 +200,14 @@ def review(ctx: Ctx, evals: dict[str, dict], cands: dict[str, Candidate], baseli
     return changes, states
 
 
-def feedback(ctx: Ctx, evals: dict[str, dict], changes: list, states: dict[str, lifecycle.StrategyState]) -> dict:
-    """Decay the scoreboard, then add tonight's evidence: screen results and lifecycle transitions."""
+def feedback(ctx: Ctx, evals: dict[str, dict], changes: list, states: dict[str, lifecycle.StrategyState],
+             fresh: set[str] | None = None) -> dict:
+    """Decay the scoreboard, then add tonight's evidence: screen results of strategies tested for the first
+    time (``fresh``; None = all) and lifecycle transitions."""
     cfg = ctx.cfg
     groups = {k: s.group for k, s in states.items()}
     scores = scoreboard.update(scoreboard.decay(scoreboard.load(ctx.db), cfg),
-                               lifecycle.scoreboard_events(changes, evals, groups, cfg), cfg)
+                               lifecycle.scoreboard_events(changes, evals, groups, cfg, fresh), cfg)
     scoreboard.save(ctx.db, scores)
     return scores
 
@@ -294,6 +296,10 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
                 c.result["passed"] = False
                 c.result["reasons"] = c.result.get("reasons", []) + [f"correlation {mx:.2f} with a live strategy ≥ {lim}"]
     detail = {k for k, c in cands.items() if lifecycle.screen_pass(c.result, cfg)[0] or status.get(k) in lifecycle.SEATED}
+    # a strategy's screen result is evidence once: re-tests of known strategies (base set, seated) don't recount it
+    ids = sorted(cands)
+    known = {r["strategy_id"] for i in range(0, len(ids), 100)
+             for r in db.select("strategies", eq={"strategy_id": ids[i:i + 100]}, columns="strategy_id")}
     evals = store_results(ctx, res, extra, detail)
     store_trials(ctx, res)
     db.set_setting("n_trials_total", res.n_trials)
@@ -303,7 +309,7 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
     else:
         db.set_setting("baseline", {"id": baseline})
     changes, states = review(ctx, evals, cands, baseline, admit_only=lab and cfg["lab"]["admit_to_shadow"])
-    scores = feedback(ctx, evals, changes, states)
+    scores = feedback(ctx, evals, changes, states, fresh=set(cands) - known)
     if not lab:
         try:
             from quant.reports.daily import write_daily_report
