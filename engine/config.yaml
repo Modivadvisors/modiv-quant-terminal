@@ -53,7 +53,9 @@ data:
 monitor:
   us_indices: ["^GSPC", "^IXIC", "^DJI", "^RUT"]
   ca_indices: ["^GSPTSE"]
-  vol: ["^VIX", "^VIX3M"]
+  vol: ["^VIX9D", "^VIX", "^VIX3M", "^VIX6M"]  # term structure (MKT panel)
+  sectors_us: ["XLK", "XLF", "XLE", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB", "XLRE", "XLC"]
+  sectors_ca: ["XFN.TO", "XEG.TO", "XMA.TO", "XGD.TO", "XIT.TO", "XRE.TO", "XUT.TO", "XST.TO"]  # iShares S&P/TSX capped sector ETFs
   futures: ["ES=F", "NQ=F", "YM=F", "RTY=F"]
   commodities: ["CL=F", "BZ=F", "NG=F", "GC=F", "SI=F", "HG=F"]
   rates: ["^IRX", "^FVX", "^TNX", "^TYX"]

@@ -95,3 +95,25 @@ Format: **D-NNN (date): decision.** Reason.
   can read or write. `instruments` is synced from `universe.yaml` and the last year of `macro_series`
   is stored by each research run. The PostgREST client splits bulk writes by key set, because PostgREST
   requires every object in one request to have the same keys.
+- **D-026 (2026-12-10): `web/proxy.ts`, not `middleware.ts`.** Next.js 16 renamed the middleware file
+  convention to `proxy` (checked in the bundled docs, `node_modules/next/dist/docs`). It runs on the Node
+  runtime and gates every route, API routes included. The session cookie is `exp.HMAC-SHA256(exp)` with
+  `SESSION_SECRET`, httpOnly, 14 days.
+- **D-027 (2026-12-10): The security page's candles come from Yahoo's chart endpoint, fetched server-side**
+  (`query1.finance.yahoo.com/v8/finance/chart/{symbol}`, the endpoint yfinance wraps; cached 15 min for
+  daily bars, 2 min for 15-min bars). The DB stores only snapshots, not full OHLC history. MA, Bollinger
+  and RSI are computed in TypeScript (`web/lib/indicators.ts`). The interlisted check compares the
+  daily close of the TSX line with the US line × USDCAD (Yahoo `CAD=X`).
+- **D-028 (2026-12-10): `make dev` uses seeded mock data.** `engine/scripts/seed_mock.py` runs the real
+  engine offline (MemoryDB, FakeAlpaca, the TSX sim and a synthetic panel) for a Day-0 research run plus
+  three simulated days, and writes `web/lib/mock-data.json` (gitignored, ~10 MB). Monitor quotes in mock
+  mode are made up and labelled `source=mock`. The deployed dashboard never sets `MOCK_DATA`.
+- **D-029 (2026-12-10): Two dashboard numbers are computed in the web layer, with formulas in the code.**
+  Parametric VaR/CVaR (normal, 95%, 1-day) come from the consolidated equity curve's daily returns; the
+  historical figures come from the engine's `risk_metrics`. The strategy correlation matrix on RISK uses
+  OOS backtest daily returns, because five live days are too few. Live Sharpe and the live-vs-backtest z on
+  STRAT use the same z formula as the nightly review (`allocator.live_zscore`), applied to the
+  virtual-book P&L divided by the capital allocated.
+- **D-030 (2026-12-10): Outside the test window, trade-workflow runs still write a market snapshot and a
+  `monitor` heartbeat** (no broker calls), so MKT and the ticker tape stay current before Day 1 and after
+  Day 5.

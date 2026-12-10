@@ -211,7 +211,7 @@ def record_fill(ctx: Ctx, state: RunState, order_row: dict, filled_total: float,
     if inc <= 0:
         return
     sign = 1 if order_row["side"] == "buy" else -1
-    ctx.db.insert("fills", {"client_order_id": order_row["client_order_id"], "ts": pd.Timestamp.now(tz="UTC"),
+    ctx.db.insert("fills", {"client_order_id": order_row["client_order_id"], "ts": ctx.now,
                             "qty": inc * sign, "price": price, "fees": fees, "slippage_bps": slip_bps,
                             "quote_ts": quote_ts, "source": source, "broker": order_row["broker"],
                             "symbol": order_row["symbol"], "run_id": ctx.run_id})
@@ -249,7 +249,15 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
 
     if (not ctx.dry if enforce_window is None else enforce_window) and not in_window(cfg, st, now):
         sess = test_sessions(cfg, st)
-        log.info("run", f"Outside the live test window ({sess[0].date()} to {sess[-1].date()}); exiting")
+        log.info("run", f"Outside the live test window ({sess[0].date()} to {sess[-1].date()}); "
+                        "market monitor only, no trading")
+        try:  # keep the dashboard's market monitor fresh while markets are open
+            from jobs.market_snapshot import monitor_snapshot
+
+            monitor_snapshot(ctx)
+            heartbeat(ctx, "monitor")
+        except Exception as exc:
+            log.warn("snapshot", "monitor snapshot failed", error=str(exc))
         return {"status": "skipped", "reason": "outside test window"}
     last_day = is_last_session(cfg, st, now)
 

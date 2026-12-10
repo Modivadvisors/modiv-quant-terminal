@@ -161,6 +161,10 @@ def sync_reference_data(ctx: Ctx, md) -> None:
                                "asset_type": u.get("asset_type"), "market": u.get("market"), "grp": u.get("group"),
                                "interlisted_pair": u.get("interlisted_pair"), "active": True, "updated_at": now}
                               for u in ctx.universe], "symbol")
+    from quant.config import load_events
+
+    db.set_setting("config_snapshot", {"config": ctx.cfg, "universe": ctx.universe, "events": load_events(),
+                                       "as_of": str(now)})  # read-only CFG panel
     mac = getattr(md, "macro", None)
     if mac is None or mac.empty:
         return

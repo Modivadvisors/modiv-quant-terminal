@@ -1,9 +1,14 @@
 # MODIV QUANT TERMINAL: local equivalents of the GitHub Actions workflows.
 # Targets are filled in as each milestone lands (see SPEC.md §14).
-.PHONY: dev test research research-dry trade-dry kill-dry lint
+.PHONY: dev mock test research research-dry trade-dry kill-dry lint
 
-dev:        ## One dry-run trade cycle on real data + dashboard on seeded data
-	@echo "make dev: not implemented yet (milestone 8)"
+dev:        ## Dashboard on seeded mock data at http://localhost:3000 (password: dev unless DASHBOARD_PASSWORD is set)
+	@test -f web/lib/mock-data.json || $(MAKE) mock
+	cd web && NEXT_TELEMETRY_DISABLED=1 MOCK_DATA=1 DASHBOARD_PASSWORD=$${DASHBOARD_PASSWORD:-dev} \
+	  SESSION_SECRET=$${SESSION_SECRET:-local-dev-session-secret-0123456789} npm run dev
+
+mock:       ## Rebuild web/lib/mock-data.json by running the real engine offline (~6 min)
+	cd engine && python scripts/seed_mock.py
 
 test:       ## Run the engine test suite
 	cd engine && python -m pytest -q

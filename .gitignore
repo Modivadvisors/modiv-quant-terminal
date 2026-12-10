@@ -31,6 +31,7 @@ web/out/
 .vercel
 *.tsbuildinfo
 next-env.d.ts
+web/lib/mock-data.json
 
 # OS / editors
 .DS_Store
