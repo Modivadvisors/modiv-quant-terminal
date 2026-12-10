@@ -1,7 +1,15 @@
-"""The live test window (SPEC §13): N trading sessions from ``test_start_date`` (both in DB ``settings``,
-falling back to ``config.yaml``). Trade runs act only inside it; once the last session has closed the
-verdict is written, and ``python -m jobs.window --finished`` (exit code 0 = finished) lets the
-research workflow switch the trade schedule off so it stops using Actions minutes.
+"""The live test window (SPEC §13, extended by D-033).
+
+``fixed`` mode: N trading sessions from ``test_start_date``; then the final verdict, and
+``python -m jobs.window --finished`` (exit code 0 = finished) lets the research workflow switch the
+trade schedule off.
+
+``continuous`` mode (the default since D-033): every session from ``test_start_date`` until
+``test_end_date`` (open-ended while unset), minus the pause windows. Positions are closed at the last
+session before a pause, and a checkpoint verdict is written after every week's last session, after the
+original five-session test, and before every pause.
+
+All values come from the DB ``settings`` table, falling back to ``config.yaml``.
 """
 
 from __future__ import annotations
@@ -13,30 +21,105 @@ import pandas as pd
 
 from quant.calendars import get_calendar, sessions
 
+HORIZON_DAYS = 400  # how far ahead an open-ended continuous window is materialised
+
+
+def _cfgw(cfg: dict) -> dict:
+    return cfg["test_window"]
+
+
+def mode(cfg: dict, st: dict) -> str:
+    return str(st.get("test_mode") or _cfgw(cfg).get("mode") or "fixed")
+
+
+def start_date(cfg: dict, st: dict) -> pd.Timestamp:
+    return pd.Timestamp(st.get("test_start_date") or _cfgw(cfg)["start_date"])
+
+
+def end_date(cfg: dict, st: dict) -> pd.Timestamp | None:
+    e = st.get("test_end_date") or _cfgw(cfg).get("end_date")
+    return pd.Timestamp(e) if e else None
+
+
+def pauses(cfg: dict, st: dict) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    raw = st.get("test_pauses")
+    raw = raw if raw is not None else (_cfgw(cfg).get("pauses") or [])
+    return [(pd.Timestamp(a), pd.Timestamp(b)) for a, b in raw]
+
+
+def paused(cfg: dict, st: dict, day: pd.Timestamp) -> bool:
+    d = pd.Timestamp(day).normalize()
+    return any(a <= d <= b for a, b in pauses(cfg, st))
+
 
 def test_sessions(cfg: dict, st: dict) -> pd.DatetimeIndex:
-    start = pd.Timestamp(st.get("test_start_date") or cfg["test_window"]["start_date"])
-    n = int(st.get("test_trading_days") or cfg["test_window"]["trading_days"])
-    return sessions("US", start, start + pd.Timedelta(days=n * 2 + 10))[:n]
+    start = start_date(cfg, st)
+    n = int(st.get("test_trading_days") or _cfgw(cfg)["trading_days"])
+    if mode(cfg, st) != "continuous":
+        return sessions("US", start, start + pd.Timedelta(days=n * 2 + 10))[:n]
+    end = end_date(cfg, st) or max(start, pd.Timestamp.now().normalize()) + pd.Timedelta(days=HORIZON_DAYS)
+    end = min(end, pd.Timestamp(get_calendar("US").last_session).tz_localize(None))  # calendars run ~1 year ahead
+    s = sessions("US", start, end)
+    return s[[not paused(cfg, st, d) for d in s]]
+
+
+def _today(now: pd.Timestamp) -> pd.Timestamp:
+    return pd.Timestamp(now).tz_convert("America/New_York").tz_localize(None).normalize()
 
 
 def in_window(cfg: dict, st: dict, now: pd.Timestamp) -> bool:
     sess = test_sessions(cfg, st)
-    today = pd.Timestamp(now).tz_convert("America/New_York").tz_localize(None).normalize()
-    return bool(len(sess)) and today in set(sess)
+    return bool(len(sess)) and _today(now) in set(sess)
 
 
 def is_last_session(cfg: dict, st: dict, now: pd.Timestamp) -> bool:
+    """True on the final session before a break in trading: the end of a fixed test, the session before a
+    pause, or ``test_end_date``. Positions are closed at that session's close."""
     sess = test_sessions(cfg, st)
-    today = pd.Timestamp(now).tz_convert("America/New_York").tz_localize(None).normalize()
-    return bool(len(sess)) and today == sess[-1]
+    today = _today(now)
+    if not len(sess) or today not in set(sess):
+        return False
+    if today == sess[-1]:
+        return mode(cfg, st) != "continuous" or end_date(cfg, st) is not None
+    nxt = get_calendar("US").next_session(today)
+    return nxt not in set(sess)
 
 
 def finished(cfg: dict, st: dict, now: pd.Timestamp) -> bool:
     sess = test_sessions(cfg, st)
     if not len(sess):
         return False
+    if mode(cfg, st) == "continuous" and end_date(cfg, st) is None:
+        return False
     return pd.Timestamp(now) >= get_calendar("US").session_close(sess[-1])
+
+
+def checkpoints(cfg: dict, st: dict) -> list[pd.Timestamp]:
+    """Sessions after whose close a verdict is written: the end of the original N-session test, the last
+    session of every week, and the last session before every break."""
+    sess = test_sessions(cfg, st)
+    if not len(sess):
+        return []
+    if mode(cfg, st) != "continuous":
+        return [sess[-1]]
+    n = int(st.get("test_trading_days") or _cfgw(cfg)["trading_days"])
+    out = set()
+    if len(sess) >= n:
+        out.add(sess[n - 1])
+    cal = get_calendar("US")
+    in_sess = set(sess)
+    for i, d in enumerate(sess):
+        last_of_week = i + 1 == len(sess) or sess[i + 1].isocalendar()[:2] != d.isocalendar()[:2]
+        if last_of_week or cal.next_session(d) not in in_sess:
+            out.add(d)
+    return sorted(out)
+
+
+def due_checkpoint(cfg: dict, st: dict, now: pd.Timestamp) -> tuple[int, pd.Timestamp] | None:
+    """(checkpoint number, session) of the latest checkpoint whose close has passed, or None."""
+    cal = get_calendar("US")
+    done = [(i + 1, d) for i, d in enumerate(checkpoints(cfg, st)) if pd.Timestamp(now) >= cal.session_close(d)]
+    return done[-1] if done else None
 
 
 def main(argv=None) -> int:
@@ -52,7 +135,8 @@ def main(argv=None) -> int:
     now = pd.Timestamp.now(tz="UTC")
     done = finished(cfg, st, now)
     sess = test_sessions(cfg, st)
-    print(f"test window {sess[0].date()}..{sess[-1].date()}: {'finished' if done else 'not finished'}")
+    end = sess[-1].date() if mode(cfg, st) != "continuous" or end_date(cfg, st) else "open-ended"
+    print(f"test window ({mode(cfg, st)}) {sess[0].date()}..{end}: {'finished' if done else 'not finished'}")
     return 0 if (done if a.finished else True) else 1
 
 

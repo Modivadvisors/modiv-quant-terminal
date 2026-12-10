@@ -62,7 +62,11 @@ def run_strategy(s, md: MarketData, cm: CostModel, capital: float, bars: pd.Data
 def run_research(md: MarketData, cfg: dict, cm: CostModel, bars15: pd.DataFrame | None = None,
                  budget: int | None = None, prior_trials: int = 0, live_returns: dict[str, pd.Series] | None = None,
                  optuna_trials: int | None = None, progress: Callable[[str], None] | None = None,
-                 include_ml: bool = True) -> ResearchResult:
+                 include_ml: bool = True, mode: str = "full", seed: int | None = None,
+                 seen_keys: set[str] | None = None, group_weights: dict[str, float] | None = None,
+                 optuna_alloc: dict[str, int] | None = None) -> ResearchResult:
+    """``mode="lab"`` (D-033): genetic search only (no base strategies, no Optuna), for the strategy lab's
+    runs between the nightly research. ``optuna_alloc``: Optuna trials per family from the scoreboard."""
     say = progress or (lambda m: None)
     T0 = time.time()
     timings: dict[str, float] = {}
@@ -90,13 +94,14 @@ def run_research(md: MarketData, cfg: dict, cm: CostModel, bars15: pd.DataFrame 
 
     # 1) base families ------------------------------------------------------------------------
     t = time.time()
-    for s in base_strategies():
+    lab = mode == "lab"
+    for s in ([] if lab else base_strategies()):
         c = add_fixed(s, "base", s.family)
         if s.family == "inverse_vol":
             baseline = c
-    for s in base_intraday():
+    for s in ([] if lab else base_intraday()):
         add_fixed(s, "base", s.family)
-    if include_ml:
+    if include_ml and not lab:
         for p, u in ML_DEFAULTS:
             add_fixed(make_ml_ranker(p, u, vcfg), "base", "ml_ranker")
     timings["base"] = time.time() - t
@@ -105,16 +110,18 @@ def run_research(md: MarketData, cfg: dict, cm: CostModel, bars15: pd.DataFrame 
     # 2) Optuna per family + walk-forward re-optimisation ------------------------------------
     t = time.time()
     family_returns: dict[str, pd.DataFrame] = {}
-    for name, fam in FAMILIES.items():
+    for name, fam in ({} if lab else FAMILIES).items():
         if not fam.space or fam.shadow_only:
             continue
         params0, universe = fam.defaults[0]
-        trials = optuna_family(fam, universe, md, cm, cfg, log, store, n_trials=optuna_trials, defaults=params0)
+        n_opt = (optuna_alloc or {}).get(name, optuna_trials)
+        trials = optuna_family(fam, universe, md, cm, cfg, log, store, n_trials=n_opt, defaults=params0)
         _family_candidates(name, trials, md, cm, capital, cands, family_returns, windows, bars15, store, vcfg)
-    for name, (mk, defaults, space) in INTRADAY_FAMILIES.items():
+    for name, (mk, defaults, space) in ({} if lab else INTRADAY_FAMILIES).items():
         if bars15 is None or bars15.empty:
             break
-        trials = _optuna_intraday(name, mk, defaults[0], space, md, cm, cfg, log, bars15, optuna_trials)
+        trials = _optuna_intraday(name, mk, defaults[0], space, md, cm, cfg, log, bars15,
+                                  (optuna_alloc or {}).get(name, optuna_trials))
         _family_candidates(name, trials, md, cm, capital, cands, family_returns, windows, bars15, store, vcfg)
     timings["optuna"] = time.time() - t
     say(f"optuna + walk-forward: {log.total - prior_trials} trials so far ({timings['optuna']:.0f}s)")
@@ -122,7 +129,8 @@ def run_research(md: MarketData, cfg: dict, cm: CostModel, bars15: pd.DataFrame 
     # 3) genetic grammar search ---------------------------------------------------------------
     t = time.time()
     n_before = len(log.trials)
-    elite = genetic_search(md, cm, cfg, log, budget=budget, store=store, progress=say)
+    elite = genetic_search(md, cm, cfg, log, budget=budget, store=store, progress=say, seed=seed,
+                           seen_keys=seen_keys, group_weights=group_weights)
     gen_trials = log.trials[n_before:]
     if gen_trials:
         family_returns["generated"] = pd.DataFrame({f"t{x.trial_no}": x.returns for x in gen_trials if len(x.returns)})

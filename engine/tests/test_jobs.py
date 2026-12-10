@@ -227,16 +227,32 @@ def test_research_run_stores_and_reviews(panel, monkeypatch):
 
 
 def test_live_test_window_gate(panel):
-    from jobs.window import finished, in_window, is_last_session, test_sessions
+    from jobs.window import checkpoints, due_checkpoint, finished, in_window, is_last_session, test_sessions
 
     db, w = MemoryDB(), World(panel)
     _seed_live(db, _baseline())
     cfg = _ctx(db, "2026-12-11 15:07").cfg
+    # continuous (D-033): Dec 14-18, then the holiday pause, then from Jan 4; never "finished" while open-ended
     sess = test_sessions(cfg, {})
-    assert [d.day for d in sess] == [14, 15, 16, 17, 18]
-    assert is_last_session(cfg, {}, pd.Timestamp("2026-12-18 15:07", tz="UTC"))
-    assert not finished(cfg, {}, pd.Timestamp("2026-12-18 20:59", tz="UTC"))
-    assert finished(cfg, {}, pd.Timestamp("2026-12-18 21:00", tz="UTC"))
+    assert [d.day for d in sess[:6]] == [14, 15, 16, 17, 18, 4] and sess[5] == pd.Timestamp("2027-01-04")
+    assert is_last_session(cfg, {}, pd.Timestamp("2026-12-18 15:07", tz="UTC"))  # last before the pause
+    assert not is_last_session(cfg, {}, pd.Timestamp("2026-12-17 15:07", tz="UTC"))
+    assert not finished(cfg, {}, pd.Timestamp("2027-03-01 21:00", tz="UTC"))
+    assert not in_window(cfg, {}, pd.Timestamp("2026-12-22 15:07", tz="UTC"))  # paused
+    assert in_window(cfg, {}, pd.Timestamp("2027-01-04 15:07", tz="UTC"))
+    cps = checkpoints(cfg, {})
+    assert cps[0] == pd.Timestamp("2026-12-18") and cps[1] == pd.Timestamp("2027-01-08")  # then every Friday
+    assert due_checkpoint(cfg, {}, pd.Timestamp("2026-12-18 22:13", tz="UTC")) == (1, pd.Timestamp("2026-12-18"))
+    assert due_checkpoint(cfg, {}, pd.Timestamp("2026-12-18 20:00", tz="UTC")) is None
+    # an end date makes it finite again
+    st_end = {"test_end_date": "2027-03-31"}
+    assert finished(cfg, st_end, pd.Timestamp("2027-03-31 21:00", tz="UTC"))
+    assert is_last_session(cfg, st_end, pd.Timestamp("2027-03-31 15:07", tz="UTC"))
+    # fixed mode keeps the original five-session behaviour
+    fx = {"test_mode": "fixed"}
+    assert [d.day for d in test_sessions(cfg, fx)] == [14, 15, 16, 17, 18]
+    assert not finished(cfg, fx, pd.Timestamp("2026-12-18 20:59", tz="UTC"))
+    assert finished(cfg, fx, pd.Timestamp("2026-12-18 21:00", tz="UTC"))
     assert in_window(cfg, {"test_start_date": "2026-12-11", "test_trading_days": 1}, pd.Timestamp("2026-12-11 15:07", tz="UTC"))
     # Friday Dec 11 is before the test: a real (non-dry) run exits without touching the broker
     w.now = pd.Timestamp("2026-12-11 15:07", tz="UTC")
@@ -268,6 +284,42 @@ def test_actions_minutes_projection():
     assert row["minutes_used"] == 4 and row["projected"] == pytest.approx(4 / 10 * 31, abs=0.1)
 
 
+def test_public_repo_has_no_minutes_budget_and_private_lab_steps_aside(monkeypatch):
+    from jobs import research_run
+    from jobs.common import research_depth
+
+    db = MemoryDB()
+    month = pd.Timestamp.now(tz="UTC").strftime("%Y-%m")
+    db.upsert("actions_usage", {"month": month, "minutes_used": 2500, "projected": 3000}, "month")
+    ctx = make_ctx("lab", "L", dry=True, db=db)
+    monkeypatch.setenv("REPO_PRIVATE", "false")
+    assert research_depth(ctx) == 1.0  # standard runners are free on public repos
+    for private in ("true", ""):  # unknown visibility counts as private
+        monkeypatch.setenv("REPO_PRIVATE", private)
+        assert research_depth(ctx) == pytest.approx(0.5)
+    monkeypatch.setattr(research_run, "make_ctx", lambda *a, **k: ctx)
+    monkeypatch.setattr(research_run, "run", lambda *a, **k: pytest.fail("lab should not run"))
+    assert research_run.main(["--lab", "--dry"]) == 0
+    assert "skipped" in db.select("runs")[0]["summary"]
+
+
+def test_daily_report_shows_the_pipeline():
+    from quant.generator import scoreboard
+
+    db = MemoryDB()
+    now = "2026-12-15 21:30"
+    for sid, st, since in (("a", "live", "2026-12-14"), ("b", "probation", "2026-12-15"), ("c", "shadow", "2026-12-15"),
+                           ("d", "cut", "2026-12-15 16:07"), ("e", "retired", "2026-12-14")):
+        db.upsert("strategy_status", {"strategy_id": sid, "status": st, "since": since, "reason": f"why {sid}"}, "strategy_id")
+    cfg = _ctx(db, now).cfg
+    scores = scoreboard.update({}, [("gen:momentum", "graduated"), ("gen:meanrev", "cut")], cfg)
+    scoreboard.save(db, scores)
+    md_, m = build_daily_report(_ctx(db, now))
+    assert m["pipeline"] == {"shadow": 1, "probation": 1, "live": 1, "cut": 1, "retired": 1}
+    assert "## Pipeline" in md_ and "Risk officer cut d: why d" in md_ and "probation at 25% weight" in md_
+    assert m["scoreboard_top"][0] == "gen:momentum"
+
+
 def test_final_verdict_after_five_sessions(panel):
     """Milestone 9: run the whole five-session test week, then the template verdict (SPEC §12)."""
     import numpy as np
@@ -295,10 +347,115 @@ def test_final_verdict_after_five_sessions(panel):
     rows = db.select("final_report")
     assert len(rows) == 1
     md_ = rows[0]["markdown"]
-    for heading in ("FINAL VERDICT", "## 1.", "## 2.", "## 3.", "## 4.", "## 5.", "## 6."):
+    for heading in ("CHECKPOINT 1 VERDICT", "## 1.", "## 2.", "## 3.", "## 4.", "## 5.", "## 6."):
         assert heading in md_, heading
     assert "NOT MEANINGFUL" in md_ and "Score:" in md_ and "SPY" in md_
     assert "100% of 25 runs" in md_ and "Does this week prove anything? No." in md_
-    # rerunning replaces the row instead of adding one
+    # once written, the checkpoint isn't rewritten; an explicit rewrite replaces the row instead of adding one
+    assert maybe_write_verdict(rctx("2026-12-19 15:13"), panel) is False
     write_verdict(ctx, [pd.Timestamp(f"2026-12-{d}") for d in (14, 15, 16, 17, 18)], panel)
     assert len(db.select("final_report")) == 1
+
+
+# ---- D-033: lifecycle in the trade run ---------------------------------------------------------------
+def _seed(db, s, status="live", vol=0.006, max_dd=0.04, mean=0.0005, since="2026-12-14 14:00"):
+    db.upsert("strategies", {"strategy_id": s.id, "spec": to_spec(s), "name": s.name, "family": s.family,
+                             "metrics": {"oos_vol_daily": vol, "oos_max_dd": max_dd, "oos_mean_daily": mean}},
+              "strategy_id")
+    db.upsert("strategy_status", {"strategy_id": s.id, "status": status, "reason": "test",
+                                  "since": pd.Timestamp(since, tz="UTC")}, "strategy_id")
+
+
+def _shock(w, f):
+    w.last = {k: v * f for k, v in w.last.items()}
+    w.alpaca.prices.update({k: v for k, v in w.last.items() if not k.endswith(".TO")})
+
+
+def test_risk_officer_cuts_intraday_and_winds_down(panel):
+    db, w = MemoryDB(), World(panel)
+    s = _baseline()
+    _seed(db, s)
+    _run(db, w, "2026-12-14 15:07")
+    assert w.alpaca.positions()
+    _shock(w, 0.90)  # a 10% drop in everything it holds
+    _run(db, w, "2026-12-15 15:07")  # records the loss
+    assert db.select("strategy_status")[0]["status"] == "live"
+    n = len(w.alpaca.orders)
+    _, out = _run(db, w, "2026-12-15 15:22")  # the risk officer sees it and cuts, then the shares are sold
+    row = db.select("strategy_status")[0]
+    assert row["status"] == "cut" and row["reason"].startswith("risk officer: drawdown")
+    assert out["cut"] == [s.id] and s.id in out["winding_down"]
+    new = list(w.alpaca.orders.values())[n:]
+    assert new and all(o["side"] == "sell" for o in new)
+    assert w.alpaca.positions() == {}
+    expl = [e for e in db.select("trade_explanations") if e["client_order_id"] in {o["client_order_id"] for o in new}]
+    assert expl and all("winding down" in e["rationale_text"] for e in expl)
+    assert any(e["category"] == "risk_officer" for e in db.select("events_log"))
+    # CA sim sells are pending until the next observed quote, then the book is flat and nothing more is sold
+    _run(db, w, "2026-12-15 15:37")
+    _run(db, w, "2026-12-15 15:52")
+    books = [r for r in db.select("virtual_books") if r["strategy_id"] == s.id]
+    assert all(not any(r["state"]["qty"].values()) for r in books)
+
+
+def test_probation_trades_a_quarter_and_drops_simulated_shares(panel):
+    db, w = MemoryDB(), World(panel)
+    s = _baseline()
+    _seed(db, s, status="shadow")
+    _, out = _run(db, w, "2026-12-14 15:07")
+    assert out["shadow"] == 1 and w.alpaca.positions() == {}  # shadow: simulated only
+    sim = {r["sleeve"]: r["state"] for r in db.select("virtual_books") if r["strategy_id"] == s.id}
+    assert sim["US"]["shadow"] and sim["US"]["qty"]
+    db.upsert("strategy_status", {"strategy_id": s.id, "status": "probation", "since": pd.Timestamp("2026-12-14 15:30", tz="UTC"),
+                                  "reason": "test"}, "strategy_id")
+    _, out = _run(db, w, "2026-12-14 15:37")
+    assert out["probation"] == 1
+    total = out["equity_usd"]
+    a = db.get_setting("ledger")
+    assert a is not None
+    invested = sum(float(p["market_value"]) for p in w.alpaca.positions().values())
+    cfg = _ctx(db, "2026-12-14 15:37").cfg
+    full = cfg["allocator"]["max_weight_per_strategy"] * total
+    assert 0 < invested <= cfg["pipeline"]["probation_capital"] * full + 1
+    books = {(r["strategy_id"], r["sleeve"]): r["state"] for r in db.select("virtual_books")}
+    us = books[(s.id, "US")]
+    assert not us["shadow"]
+    assert {k: v for k, v in us["qty"].items() if v} == {k: float(v["qty"]) for k, v in w.alpaca.positions().items()}
+    assert db.get_setting("reconcile_mismatch_runs") == 0
+
+
+def test_last_session_before_the_pause_goes_flat(panel):
+    db, w = MemoryDB(), World(panel)
+    _seed(db, _baseline())
+    _run(db, w, "2026-12-18 15:07")
+    assert w.alpaca.positions()
+    _run(db, w, "2026-12-18 20:07")  # 15:07 ET on the last session before the holiday pause
+    _run(db, w, "2026-12-18 20:22")
+    _run(db, w, "2026-12-18 20:37")
+    assert w.alpaca.positions() == {}
+    assert not any(p["qty"] for p in (db.get_setting("ca_positions") or {}).values())
+    expl = db.select("trade_explanations")
+    assert any("break in trading" in e["rationale_text"] for e in expl)
+    w.now = pd.Timestamp("2026-12-21 15:07", tz="UTC")
+    out = trade_run.run(_ctx(db, "2026-12-21 15:07"), w.deps(), enforce_window=True)
+    assert out == {"status": "skipped", "reason": "outside test window"}
+
+
+def test_lab_run_records_trials_skips_seen_genomes_and_learns(panel):
+    from jobs import research_run
+
+    db = MemoryDB()
+    ctx = make_ctx("research", "R", dry=True, now=pd.Timestamp("2026-12-12 15:13", tz="UTC"), db=db)
+    research_run.run(ctx, budget=12, optuna_trials=2, md=panel, bars15=None)
+    n1 = len(db.select("trials"))
+    assert n1 == db.get_setting("n_trials_total") and db.get_setting("family_scores")
+    assert all(t["grp"] for t in db.select("trials"))
+    lab = make_ctx("lab", "L", dry=True, now=pd.Timestamp("2026-12-12 18:43", tz="UTC"), db=db)
+    out = research_run.run(lab, budget=10, md=panel, lab=True)
+    trials = db.select("trials")
+    assert out["mode"] == "lab" and len(trials) > n1 and db.get_setting("n_trials_total") == len(trials)
+    gen = [t["genome_hash"] for t in trials if t["origin"] == "genetic"]
+    assert len(gen) == len(set(gen))  # the lab never re-tests a genome
+    assert not any(r["status"] in ("live", "probation") and r.get("previous") == "shadow" for r in db.select("strategy_status"))
+    scores = db.get_setting("family_scores")
+    assert scores and all(0 < v["alpha"] and 0 < v["beta"] for v in scores.values())

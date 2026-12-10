@@ -91,13 +91,13 @@ def replay_round_trips(fills: pd.DataFrame, usdcad: float) -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------------------------------------ report
-def build_verdict(ctx, sess: list[pd.Timestamp], md=None) -> tuple[str, dict]:
+def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VERDICT") -> tuple[str, dict]:
     db, cfg = ctx.db, ctx.cfg
     start, end = _window(ctx, sess)
     cap = float(cfg["capital"]["starting_usd"])
     n_days = len(sess)
     m: dict = {"sessions": [str(s.date()) for s in sess]}
-    L = [f"# MODIV QUANT TERMINAL: FINAL VERDICT ({sess[0].date()} to {sess[-1].date()})", "",
+    L = [f"# MODIV QUANT TERMINAL: {title} ({sess[0].date()} to {sess[-1].date()})", "",
          f"_Paper trading only. {n_days} live sessions. Generated {ctx.now.tz_convert(ET):%Y-%m-%d %H:%M} ET from the "
          "database by a fixed template; no language model wrote any of it._", ""]
 
@@ -381,9 +381,9 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None) -> tuple[str, dict]:
     return "\n".join(L), m
 
 
-def write_verdict(ctx, sess: list[pd.Timestamp], md=None) -> None:
-    md_text, metrics = build_verdict(ctx, sess, md)
+def write_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VERDICT") -> None:
+    md_text, metrics = build_verdict(ctx, sess, md, title)
     clean = {k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in metrics.items()}
     ctx.db.upsert("final_report", {"date": str(pd.Timestamp(sess[-1]).date()), "markdown": md_text, "metrics": clean,
                                    "created_at": ctx.now}, "date")
-    ctx.log.info("report", f"Final verdict written (readiness {metrics.get('readiness_score')}/100)")
+    ctx.log.info("report", f"{title.capitalize()} written (readiness {metrics.get('readiness_score')}/100)")

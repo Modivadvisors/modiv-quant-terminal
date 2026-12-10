@@ -124,10 +124,54 @@ allocator:
     RISK-ON: 1.0
     NEUTRAL: 0.75
     RISK-OFF: 0.4
-  demote_drawdown: 0.10         # live strategy drawdown that triggers demotion
-  demote_zscore: -2.0           # live cum P&L z-score vs backtest expectation
-  promote_shadow_min_days: 2    # shadow track record needed before "not contradicting" counts
+  demote_zscore: -2.0           # shadow results this far below the backtest expectation retire a strategy
   baseline_if_none_pass: true   # if nothing passes, run the inverse-vol baseline so capital isn't idle (logged)
+
+# Strategy lifecycle (D-033): candidate → shadow ($0, live prices) → probation (part capital) → live.
+pipeline:
+  screen:                       # backtest bar to earn a shadow seat (the strict `validation.promotion` bar still applies to Day-0 promotion)
+    min_oos_sharpe: 0.5
+    max_drawdown: 0.25
+    max_pbo: 0.5
+    min_oos_trades: 30
+    require_profit_2x_costs: true
+  max_shadow: 20                # shadow seats (each is simulated every trade run)
+  max_shadow_per_family: 3      # diversity: at most this many seats per family / generator group
+  shadow_min_sessions: 10       # forward sessions before a screened strategy can go to probation
+  strict_shadow_min_sessions: 2 # ... or before a strategy that passed the strict validation bar can
+  shadow_max_sessions: 40       # not promoted by then: retired, seat freed
+  probation_min_z: -0.5         # shadow results vs backtest expectation needed for probation
+  probation_capital: 0.25       # probation strategies get this fraction of their normal weight
+  probation_sessions: 20        # forward sessions in probation before full capital
+  graduate_min_z: 0.0           # probation → full capital: forward results at least as good as the backtest expected
+  cut_cooldown_sessions: 20     # a cut strategy can't take a shadow seat again for this long
+
+# Risk officer (D-033): checked on every trade run for strategies holding capital.
+risk_officer:
+  dd_multiple: 1.5              # cut when the strategy's forward drawdown exceeds 1.5 × its backtest OOS max drawdown ...
+  dd_cap: 0.10                  # ... or this fixed cap, whichever comes first
+  dd_floor: 0.03                # ... but never on a drawdown smaller than this (noise)
+  z_cut: -2.0                   # or when forward P&L z-score vs the backtest falls below this
+  z_min_sessions: 3             # the z rule needs at least this many forward sessions
+
+# Strategy lab (D-033): extra generator-only runs between the nightly research runs.
+lab:
+  budget_per_run: 150           # genomes per lab run (counted as trials)
+  seen_lookback: 50000          # skip genomes already tested in the last N trials
+  admit_to_shadow: true         # lab runs may fill free shadow seats; promotions and cuts stay nightly/intraday
+
+# Feedback scoreboard (D-033): Thompson sampling over strategy families / generator groups.
+scoreboard:
+  prior: [1.0, 1.0]             # Beta(α, β) prior per group
+  decay: 0.98                   # per research/lab run, pulls old evidence back toward the prior
+  explore_floor: 0.05           # every group keeps at least this share of the search budget
+  weights:                      # evidence per event (success → α, failure → β)
+    screen_pass: 1.0
+    screen_fail: 0.1
+    probation: 3.0
+    graduated: 5.0              # probation → full capital
+    cut: 3.0
+    retired: 1.0
 
 risk:
   allow_short_us: false
@@ -169,4 +213,9 @@ actions:
 
 test_window:                    # defaults only: the live values are in the DB `settings` table
   start_date: "2026-12-14"
-  trading_days: 5
+  trading_days: 5               # checkpoint 1: the original five-session test (Dec 14-18)
+  mode: continuous              # continuous (D-033) | fixed (stop after trading_days)
+  end_date: null                # continuous: runs until this date is set (settings key `test_end_date`)
+  pauses:                       # no trading inside these dates; positions are closed at the last session before
+    - ["2026-12-19", "2027-01-03"]
+  checkpoint_weekday: 4         # weekly checkpoint verdict after Friday's close (and before every pause)

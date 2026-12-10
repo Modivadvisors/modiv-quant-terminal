@@ -155,6 +155,12 @@ class VirtualBook:
         self.cash -= qty * price + fee
         self.fees += fee
 
+    def mark_out(self, prices: dict[str, float]) -> None:
+        """Close every position on paper at ``prices`` (no orders). Used when a shadow book starts holding
+        capital (D-033): its simulated shares must never be mixed with real ones; its P&L stays in cash."""
+        for s, q in list(self.qty.items()):
+            self.fill(s, -q, float(prices.get(s, self.avg_cost.get(s, 0.0))))
+
     def target_qty(self, weights: dict[str, float], prices: dict[str, float], equity: float | None = None) -> dict[str, int]:
         """Whole-share targets for target weights of this book's equity (floors toward zero)."""
         eq = self.value(prices) if equity is None else equity

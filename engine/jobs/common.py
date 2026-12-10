@@ -7,6 +7,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from quant.config import Secrets, load_config, load_universe
@@ -101,8 +102,17 @@ def log_actions_minutes(db: BaseDB, minutes: float, now: pd.Timestamp | None = N
     return row
 
 
+def repo_is_public() -> bool:
+    """True when the workflow told us the repository is public (REPO_PRIVATE=false). Standard
+    GitHub-hosted runner minutes are free for public repositories, so no budget applies there."""
+    return os.environ.get("REPO_PRIVATE", "").strip().lower() == "false"
+
+
 def research_depth(ctx: Ctx) -> float:
-    """Fraction of normal research depth allowed by the Actions-minutes budget (SPEC §9.3)."""
+    """Fraction of normal research depth allowed by the Actions-minutes budget (SPEC §9.3).
+    Unknown visibility is treated as private (the cautious case)."""
+    if repo_is_public():
+        return 1.0
     a = ctx.cfg["actions"]
     month = pd.Timestamp.now(tz="UTC").strftime("%Y-%m")
     rows = ctx.db.select("actions_usage", eq={"month": month}, limit=1)
@@ -141,3 +151,20 @@ def live_usdcad(ctx: Ctx, md=None) -> tuple[float, str]:
     if md is not None and "CAD=X" in md.aux:
         return float(md.aux["CAD=X"].dropna().iloc[-1]), "panel:CAD=X"
     raise RuntimeError("no USDCAD rate available")
+
+
+def forward_returns(db: BaseDB, cfg: dict, sid: str) -> pd.Series:
+    """A strategy's daily returns on live prices (shadow or capital), from its virtual-book equity rows:
+    daily P&L change ÷ the capital it traded on (its allocation; shadow books trade a notional of
+    starting capital × max weight per strategy). Indexed by New York session date."""
+    rows = db.select("equity_curve", eq={"scope": f"strategy:{sid}"}, order="ts.asc",
+                     columns="ts,equity_usd,alloc_usd")
+    if not rows:
+        return pd.Series(dtype=float)
+    df = pd.DataFrame(rows)
+    df["d"] = pd.to_datetime(df["ts"], utc=True).dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
+    daily = df.groupby("d").last()
+    notional = cfg["capital"]["starting_usd"] * cfg["allocator"]["max_weight_per_strategy"]
+    base = pd.to_numeric(daily.get("alloc_usd"), errors="coerce").replace(0, np.nan).fillna(notional) \
+        if "alloc_usd" in daily else pd.Series(notional, index=daily.index)
+    return (pd.to_numeric(daily["equity_usd"]).diff() / base.shift(1).fillna(base)).dropna()

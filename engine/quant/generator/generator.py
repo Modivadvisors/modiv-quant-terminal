@@ -85,13 +85,63 @@ def _thresholds(p: Primitive) -> list[float]:
     return Z_THRESH
 
 
-def random_genome(rng: random.Random) -> Genome:
+# Economic groups of the primitives: the feedback scoreboard (D-033) learns which groups produce
+# strategies that survive, and steers the lab's search toward them.
+PRIMITIVE_GROUPS = {
+    **dict.fromkeys(["mom_12_1", "mom_blend", "rel_strength", "sector_rs", "xs_rank", "ma_cross", "ma_ratio",
+                     "breakout_high", "dist_52w_high"], "momentum"),
+    **dict.fromkeys(["rsi", "boll_z", "ibs", "gap", "dist_52w_low", "breakout_low", "drawdown", "ret"], "meanrev"),
+    **dict.fromkeys(["atr_pct", "rvol", "vol_ratio", "vix", "vix_term", "volume_surge"], "volatility"),
+    **dict.fromkeys(["credit_spread", "credit_trend", "goc_slope", "gold_trend", "us10y_chg", "us_slope",
+                     "usdcad_trend", "wti_trend", "regime", "spy_trend", "tsx_trend", "xiu_trend"], "macro"),
+    **dict.fromkeys(["december", "monday", "pre_holiday", "tom", "event_soon"], "calendar"),
+}
+GEN_GROUPS = sorted({f"gen:{g}" for g in PRIMITIVE_GROUPS.values()} | {"gen:other"})
+
+
+def primitive_group(key: str) -> str:
+    return PRIMITIVE_GROUPS.get(str(key).split("(")[0], "other")
+
+
+def genome_group(g: Genome | dict) -> str:
+    d = g if isinstance(g, dict) else g.__dict__
+    conds = d.get("conds") or []
+    lead = d.get("rank_key") if d.get("kind") == "rank" else (conds[0][0] if conds else "")
+    return f"gen:{primitive_group(lead)}"
+
+
+def genome_hash(g: Genome | dict) -> str:
+    d = g if isinstance(g, dict) else g.__dict__
+    import hashlib
+
+    return hashlib.md5(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def strategy_group(family: str, params: dict | None) -> str:
+    """Scoreboard group of a strategy: its family, or gen:<group> for a generated genome."""
+    if family == "generated" and params and "genome" in params:
+        return genome_group(params["genome"])
+    return family
+
+
+def _pick_lead(rng: random.Random, pool: list[Primitive], group_weights: dict[str, float] | None) -> Primitive:
+    if not group_weights:
+        return rng.choice(pool)
+    by = {}
+    for p in pool:
+        by.setdefault(f"gen:{primitive_group(p.key)}", []).append(p)
+    groups = [g for g in by if group_weights.get(g, 0) > 0] or list(by)
+    g = rng.choices(groups, weights=[group_weights.get(x, 1.0) for x in groups])[0]
+    return rng.choice(by[g])
+
+
+def random_genome(rng: random.Random, group_weights: dict[str, float] | None = None) -> Genome:
     kind = "rank" if rng.random() < 0.3 else "rule"
     g = Genome(kind=kind, universe=rng.choice(list(UNIVERSES)), sizing=rng.choice(["equal", "invvol"]),
                max_pos=rng.choice([3, 5, 8]), filt=rng.choice(FILTERS))
     if kind == "rule":
-        for _ in range(rng.choice([1, 1, 2])):
-            p = rng.choice(REGISTRY)
+        for i in range(rng.choice([1, 1, 2])):
+            p = _pick_lead(rng, REGISTRY, group_weights) if i == 0 else rng.choice(REGISTRY)
             g.conds.append((p.key, rng.choice([">", "<"]) if p.kind != "flag" else ">", rng.choice(_thresholds(p))))
         g.exit_opposite = rng.random() < 0.6
         g.time_stop = rng.choice(TIME_STOPS)
@@ -100,7 +150,7 @@ def random_genome(rng: random.Random) -> Genome:
         if not (g.exit_opposite or g.time_stop or g.atr_k or g.trail):
             g.time_stop = 10
     else:
-        p = rng.choice([q for q in REGISTRY if q.kind != "flag"])
+        p = _pick_lead(rng, [q for q in REGISTRY if q.kind != "flag"], group_weights)
         g.rank_key, g.rank_dir = p.key, rng.choice([1, -1])
         g.rebalance = rng.choice(["weekly", "monthly"])
         if rng.random() < 0.4:
@@ -304,8 +354,12 @@ def _max_abs_corr(r: pd.Series, others: list[pd.Series], end: str) -> float:
 
 def genetic_search(md: MarketData, cm: CostModel, cfg: dict, log: TrialLog, budget: int | None = None,
                    store: FeatureStore | None = None, progress: Callable[[str], None] | None = None,
-                   seed: int | None = None) -> list[Trial]:
-    """Evolve rule/rank genomes; returns the accepted (diverse, positive-fitness) elite."""
+                   seed: int | None = None, seen_keys: set[str] | None = None,
+                   group_weights: dict[str, float] | None = None) -> list[Trial]:
+    """Evolve rule/rank genomes; returns the accepted (diverse, positive-fitness) elite.
+
+    ``seen_keys``: genome hashes tested by earlier runs, skipped (not re-tested, not re-counted).
+    ``group_weights``: scoreboard share per generator group, biasing which primitive leads new genomes."""
     gcfg, vcfg = cfg["generator"], cfg["validation"]
     budget = min(budget or gcfg["max_variants_per_night"], gcfg["max_variants_per_night"])
     rng = random.Random(gcfg["seed"] if seed is None else seed)
@@ -314,7 +368,8 @@ def genetic_search(md: MarketData, cm: CostModel, cfg: dict, log: TrialLog, budg
     seen: dict[str, Trial] = {}
     accepted: list[Trial] = []
     min_trades = gcfg.get("min_is_trades", 30)
-    pop = [random_genome(rng) for _ in range(gcfg["population"])]
+    old = seen_keys or set()
+    pop = [random_genome(rng, group_weights) for _ in range(gcfg["population"])]
     used = 0
     for gen in range(gcfg["generations"]):
         scored: list[tuple[float, Genome]] = []
@@ -323,6 +378,8 @@ def genetic_search(md: MarketData, cm: CostModel, cfg: dict, log: TrialLog, budg
             if k in seen:
                 scored.append((seen[k].fitness, g))
                 continue
+            if old and genome_hash(g) in old:
+                continue  # tested by an earlier run
             if used >= budget:
                 break
             used += 1
@@ -353,7 +410,7 @@ def genetic_search(md: MarketData, cm: CostModel, cfg: dict, log: TrialLog, budg
                     accepted.append(t)
         if used >= budget:
             break
-        elite = [g for f, g in scored[: max(2, len(scored) // 4)] if np.isfinite(f)] or [random_genome(rng)]
+        elite = [g for f, g in scored[: max(2, len(scored) // 4)] if np.isfinite(f)] or [random_genome(rng, group_weights)]
         nxt = list(elite)
         while len(nxt) < gcfg["population"]:
             r = rng.random()
@@ -363,8 +420,8 @@ def genetic_search(md: MarketData, cm: CostModel, cfg: dict, log: TrialLog, budg
                 child = copy.deepcopy(rng.choice(elite))
             if rng.random() < gcfg["mutation_rate"] or child.key() in seen:
                 child = mutate(child, rng)
-            if rng.random() < 0.1:
-                child = random_genome(rng)
+            if rng.random() < 0.1 or (old and genome_hash(child) in old):
+                child = random_genome(rng, group_weights)
             nxt.append(child)
         pop = nxt
     for t in seen.values():

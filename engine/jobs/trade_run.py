@@ -21,6 +21,7 @@ import pandas as pd
 
 from jobs.common import Ctx, finish, heartbeat, live_usdcad, make_ctx, settings
 from quant.allocator.allocator import book_targets, strategy_weights
+from quant.allocator.lifecycle import CAPITAL, StrategyState, risk_check, stage_returns
 from quant.backtest.costs import build_cost_model
 from quant.calendars import get_calendar, last_completed_session
 from quant.data.panel import MarketData
@@ -294,11 +295,19 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
 
     # 3. strategies ---------------------------------------------------------------------------------
     status = load_status(db)
-    specs = {r["strategy_id"]: r for r in db.select("strategies")}
-    live_ids = [k for k, v in status.items() if v["status"] == "live" and k in specs]
+    for v in status.values():
+        if v["status"] == "demoted":  # pre-D-033 name for a cut
+            v["status"] = "cut"
+    # books holding real shares for a strategy that no longer holds capital: sold off (wind-down)
+    winding = sorted({sid for (sid, _), b in state.books.items()
+                      if not b.shadow and any(abs(q) > 1e-9 for q in b.qty.values())
+                      and status.get(sid, {}).get("status") not in CAPITAL})
+    want_ids = sorted({k for k, v in status.items() if v["status"] in (*CAPITAL, "shadow")} | set(winding))
+    specs = {r["strategy_id"]: r for r in db.select("strategies", eq={"strategy_id": want_ids})} if want_ids else {}
+    live_ids = [k for k, v in status.items() if v["status"] in CAPITAL and k in specs]
     shadow_ids = [k for k, v in status.items() if v["status"] == "shadow" and k in specs]
     strategies = {}
-    for sid in live_ids + shadow_ids:
+    for sid in live_ids + shadow_ids + [w for w in winding if w in specs]:
         try:
             strategies[sid] = from_spec(specs[sid]["spec"], cfg)
         except Exception as exc:
@@ -365,6 +374,13 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     if not allowed:
         log.warn("run", f"No new orders: {why}")
 
+    # 8b. risk officer: statistical stop per capital-holding strategy (D-033) ----------------------------
+    cut_now = risk_officer(ctx, live_ids, specs, status)
+    if cut_now:
+        live_ids = [k for k in live_ids if k not in cut_now]
+        winding = sorted(set(winding) | set(cut_now))
+    probation = {k for k in live_ids if status[k]["status"] == "probation"}
+
     # 9. signals ------------------------------------------------------------------------------------
     today_bars = None
     if any(isinstance(s, IntradayStrategy) for s in strategies.values()) and ph["US"].open_:
@@ -384,13 +400,21 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
             log.error("strategy", f"Signal failed for {sid}", error=str(exc))
             sig[sid] = None
     db.insert("signals", [{"ts": now, "run_id": ctx.run_id, "strategy_id": sid, "symbol": sym, "value": w,
-                           "target_weight": w, "status": status[sid]["status"]}
+                           "target_weight": w, "status": status.get(sid, {}).get("status", "winding")}
                           for sid, w_ in sig.items() if w_ for sym, w in w_.items()])
 
     # 10. allocator + risk -------------------------------------------------------------------------
     live = [k for k in live_ids if k in strategies and sig.get(k) is not None]
     vols = {k: _strategy_returns(db, specs[k], k) for k in live}
     sw = strategy_weights(vols, cfg["allocator"], regime)
+    pc = cfg["pipeline"]["probation_capital"]
+    sw = {k: w * (pc if k in probation else 1.0) for k, w in sw.items()}
+    for sid in live:  # a strategy that just left shadow: its simulated shares are closed on paper first
+        for sleeve in ("US", "CA"):
+            b = state.books.get((sid, sleeve))
+            if b is not None and b.shadow:
+                b.mark_out(prices)
+                b.shadow = False
     sleeve_eq = {"US": state.ledger.us_equity(equity), "CA": state.ledger.ca_equity_cad(ca_val) / usdcad}
     bt = book_targets(sw, {k: sig[k] for k in live}, meta, cfg["risk"], sleeve_eq, total)
     for iv in bt.interventions:
@@ -408,11 +432,16 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
                 earn = deps.earnings(syms) if syms else {}
             except Exception as exc:
                 log.warn("data", "Earnings dates unavailable; blackout can't be checked", error=str(exc))
+        exits = {w: f"winding down: the strategy no longer holds capital ({status.get(w, {}).get('reason') or 'status changed'})"
+                 for w in winding}
+        if last_day and any(ph[m].cls_window for m in ph):
+            exits.update({k: "a break in trading follows today's close (a pause or the end of the test), so every "
+                             "position is closed before today's close" for k in live if k not in exits})
         submitted = make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash,
-                                    ph, earn, regime, sig, last_day)
+                                    ph, earn, regime, sig, last_day, winding, exits)
 
     # 12. shadow books -----------------------------------------------------------------------------
-    update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph)
+    update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph, last_day)
 
     # 13. bookkeeping ------------------------------------------------------------------------------
     acct = deps.alpaca.account()
@@ -434,7 +463,8 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
                               "updated_at": now} for o in state.sim.orders.values()], "client_order_id")
     save_books(db, state.books, now)
     heartbeat(ctx, "trade")
-    return {"status": "ok", "orders": len(submitted), "live": len(live), "shadow": len(shadow_ids), "regime": regime,
+    return {"status": "ok", "orders": len(submitted), "live": len(live), "probation": len(probation),
+            "shadow": len(shadow_ids), "cut": cut_now, "winding_down": winding, "regime": regime,
             "equity_usd": round(total, 2), "usdcad": usdcad, "stale": len(stale)}
 
 
@@ -471,6 +501,28 @@ def _strategy_returns(db, spec_row: dict, sid: str) -> pd.Series:
             return r
     vol = float((spec_row.get("metrics") or {}).get("oos_vol_daily") or 0.01)
     return pd.Series([vol, -vol] * 32)  # a stand-in series whose std is the backtest's daily vol
+
+
+def risk_officer(ctx: Ctx, ids: list[str], specs: dict, status: dict) -> list[str]:
+    """Cut (to status ``cut``) any capital-holding strategy whose forward results breach its statistical
+    stop; its shares are then sold by the wind-down in this same run."""
+    from jobs.common import forward_returns
+
+    cut = []
+    for sid in ids:
+        m = specs[sid].get("metrics") or {}
+        st = StrategyState(status=status[sid]["status"], since=status[sid].get("since"),
+                           forward=forward_returns(ctx.db, ctx.cfg, sid))
+        why = risk_check(stage_returns(st), (float(m.get("oos_mean_daily") or 0.0), float(m.get("oos_vol_daily") or 0.0)),
+                         float(m["oos_max_dd"]) if m.get("oos_max_dd") is not None else float("nan"), ctx.cfg)
+        if why:
+            ctx.db.upsert("strategy_status", {"strategy_id": sid, "status": "cut", "since": ctx.now,
+                                              "reason": f"risk officer: {why}", "previous": status[sid]["status"]},
+                          "strategy_id")
+            ctx.log.event("WARN", "risk_officer", f"{sid} cut ({status[sid]['status']} → cut): {why}",
+                          {"strategy_id": sid})
+            cut.append(sid)
+    return cut
 
 
 def _kill_check(ctx: Ctx, total: float):
@@ -580,7 +632,8 @@ def flatten_all(ctx: Ctx, deps: Deps, state: RunState, now: pd.Timestamp) -> Non
 
 
 def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash, ph, earn,
-                    regime, sig, last_day: bool = False) -> list:
+                    regime, sig, last_day: bool = False, winding: list[str] | None = None,
+                    exits: dict[str, str] | None = None) -> list:
     cfg, db, log, now, meta = ctx.cfg, ctx.db, ctx.log, ctx.now, ctx.meta
     band = cfg["risk"]["rebalance_band"]
     pend, pend_buys = {}, {}
@@ -602,9 +655,10 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
                 if _market_of(meta, sym) != sleeve or sym not in prices:
                     continue
                 sig_t[sym] = int(frac * total * fx / prices[sym])
-            if last_day and s.execution == "close" and ph[sleeve].cls_window:
-                sig_t = {}  # the test ends at today's close: don't open an overnight position past it
-            want = desired_now(s.execution, ph[sleeve], sig_t, cur)
+            ex = s.execution
+            if last_day and ph[sleeve].cls_window:
+                sig_t, ex = {}, "close"  # a break in trading follows today's close: exit before it
+            want = desired_now(ex, ph[sleeve], sig_t, cur)
             if want is None:
                 want = cur
             final = {}
@@ -623,11 +677,24 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
                 if t:
                     final[sym] = t
             targets[sleeve][sid] = final
+    winding = [w for w in (winding or []) if w not in live]
+    for sid in winding:  # no longer holds capital: sell its shares while the market is open (stale symbols wait)
+        for sleeve in ("US", "CA"):
+            book = state.books.get((sid, sleeve))
+            if book is None or not book.qty:
+                continue
+            cur = {k: int(round(v)) for k, v in book.qty.items()}
+            for k, v in pend[sleeve].get(sid, {}).items():
+                cur[k] = cur.get(k, 0) + v
+            want = desired_now("close" if last_day and ph[sleeve].cls_window else "intraday", ph[sleeve], {}, cur)
+            targets[sleeve][sid] = cur if want is None else {k: c for k, c in cur.items() if k in stale and c}
     submitted = []
     for sleeve, broker_name in (("US", "alpaca"), ("CA", "tsx_sim")):
-        books = [state.books[(sid, sleeve)] for sid in live if (sid, sleeve) in state.books]
+        books = [state.books[(sid, sleeve)] for sid in [*live, *winding] if (sid, sleeve) in state.books]
         netted = net_targets(books, targets[sleeve], pend[sleeve])
-        execution_of = {sid: strategies[sid].execution for sid in live}
+        closing = last_day and ph[sleeve].cls_window
+        execution_of = {sid: ("close" if closing else strategies[sid].execution) for sid in live}
+        execution_of.update({sid: ("close" if closing else "intraday") for sid in winding})
         orders, notes = build_orders(netted, prices, execution_of, ph[sleeve], broker_name, ctx.run_id, cfg, stale)
         if sleeve == "US":
             orders, n2 = enforce_buying_power(orders, state.ledger.us_buying_power(cash) - pend_buys["US"])
@@ -636,7 +703,7 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
         for n in notes + n2:
             log.info("orders", n)
         for o in orders:
-            submitted.append(submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad, total))
+            submitted.append(submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad, total, exits))
     # poll US day orders for fills (opg/cls fill at the auction, picked up by a later run)
     day_ids = [o.client_order_id for o, r in submitted if o.broker == "alpaca" and o.tif == "day" and r.status != "rejected"]
     if day_ids:
@@ -649,7 +716,7 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
     return submitted
 
 
-def submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad, total):
+def submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad, total, exits=None):
     db, log, now = ctx.db, ctx.log, ctx.now
     if o.broker == "alpaca":
         r = deps.alpaca.submit(o.symbol, o.qty, o.side, o.tif, o.client_order_id, o.limit_price)
@@ -667,9 +734,15 @@ def submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad,
     if r.status == "rejected":
         log.warn("orders", f"{o.client_order_id} rejected", error=r.error)
     # one explanation per order: which strategies asked for it and why
+    exits = exits or {}
     for sid, d in o.parts.items():
         s = strategies.get(sid)
-        if s is None:
+        if s is None:  # spec unavailable (e.g. deleted): still explain the order
+            db.insert("trade_explanations", {
+                "client_order_id": o.client_order_id, "strategy_id": sid, "hypothesis": None,
+                "signal_snapshot": {"shares_delta": d, "price": o.last}, "regime": regime, "target_weight": 0.0,
+                "rationale_text": f"{sid} sells {abs(d)} {o.symbol}: {exits.get(sid, 'winding down a strategy without capital')}.",
+                "expected_hold_days": None, "ts": now})
             continue
         w_target = bt.per_strategy.get(sid, {}).get(o.symbol, 0.0)
         db.insert("trade_explanations", {
@@ -677,22 +750,24 @@ def submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad,
             "signal_snapshot": {"strategy_weight": (sig.get(sid) or {}).get(o.symbol, 0.0), "book_weight": w_target,
                                 "shares_delta": d, "price": o.last},
             "regime": regime,
-            "rationale_text": _rationale(s, o, d, w_target, regime, sleeve),
+            "rationale_text": _rationale(s, o, d, w_target, regime, sleeve, exits.get(sid)),
             "target_weight": w_target, "expected_hold_days": getattr(s, "expected_hold_days", None), "ts": now})
     return o, r
 
 
-def _rationale(s, o, d: int, w: float, regime: str, sleeve: str) -> str:
+def _rationale(s, o, d: int, w: float, regime: str, sleeve: str, exit_why: str | None = None) -> str:
     verb = "buy" if d > 0 else "sell"
     hold = getattr(s, "expected_hold_days", None)
     tif = {"opg": "at the opening auction", "cls": "at the closing auction", "day": f"with a limit at {o.limit_price}"}[o.tif]
+    if exit_why and d < 0:
+        return f"{s.name} ({s.id}) sells {abs(d)} {o.symbol} {tif} ({sleeve} sleeve): {exit_why}."
     rules = getattr(s, "rules_text", "") or s.name
     return (f"{s.name} ({s.id}) wants to {verb} {abs(d)} {o.symbol} {tif}: target {w:.1%} of the total book "
             f"({sleeve} sleeve), regime {regime}. Rule: {rules}. Expected hold ~{hold} trading days. "
             f"Why: {s.hypothesis}")
 
 
-def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph) -> None:
+def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph, last_day=False) -> None:
     """Every non-live candidate trades a zero-capital book on live prices (with modelled slippage)."""
     cfg, meta = ctx.cfg, ctx.meta
     cm = build_cost_model(cfg, meta)
@@ -701,6 +776,8 @@ def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdca
         s, w = strategies.get(sid), sig.get(sid)
         if s is None or w is None:
             continue
+        if any(not b.shadow and b.qty for (k, _), b in state.books.items() if k == sid):
+            continue  # still selling real shares from an earlier capital stage
         for sleeve in ("US", "CA"):
             book = state.books.setdefault((sid, sleeve), VirtualBook(sid, sleeve, 0.0, shadow=True))
             book.shadow = True
@@ -708,7 +785,10 @@ def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdca
             t = {sym: int(v * notional * fx / prices[sym]) for sym, v in w.items()
                  if _market_of(meta, sym) == sleeve and sym in prices and sym not in stale}
             cur = {k: int(round(v)) for k, v in book.qty.items()}
-            want = desired_now(s.execution, ph[sleeve], t, cur)
+            ex = s.execution
+            if last_day and ph[sleeve].cls_window:
+                t, ex = {}, "close"
+            want = desired_now(ex, ph[sleeve], t, cur)
             if want is None:
                 continue
             for sym in set(want) | set(cur):

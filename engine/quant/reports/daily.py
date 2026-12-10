@@ -1,7 +1,8 @@
 """Daily report (RPT panel): a fixed template filled from DB rows and research results. No LLM.
 
 Sections: book (total/US/CA, day and since-start P&L, FX), regime, live strategies and their day,
-orders and fills, risk usage, research summary (trials, candidates, passes), promotions/demotions,
+pipeline stage counts, risk-officer cuts and generator priorities, orders and fills, risk usage,
+research summary (trials, candidates, passes), stage changes,
 data-quality events, and Actions minutes. Every number comes from a table the dashboard can show.
 """
 
@@ -65,23 +66,44 @@ def build_daily_report(ctx, res=None, changes=None) -> tuple[str, dict]:
         m["regime"] = r["label"]
         lines += ["## Regime", f"- {r['label']} ({votes:.0f} of 6 stress votes)" if votes is not None else f"- {r['label']}", ""]
 
-    # strategies
+    # strategies: everything holding capital (live at full weight, probation at a fraction)
     status = db.select("strategy_status")
-    live = [s for s in status if s["status"] == "live"]
+    holders = [s for s in status if s["status"] in ("live", "probation")]
     strat = {s["strategy_id"]: s for s in db.select("strategies")}
-    lines.append(f"## Live strategies ({len(live)})")
-    for s in live:
+    pcap = cfg.get("pipeline", {}).get("probation_capital", 0.25)
+    lines.append(f"## Strategies holding capital ({len(holders)})")
+    for s in holders:
         sid = s["strategy_id"]
         info = strat.get(sid, {})
         df = _curve(db, f"strategy:{sid}")
         pnl = float(df["equity_usd"].iloc[-1]) if len(df) else 0.0
         prev = df[df["d"] < today] if len(df) else df
         day = pnl - (float(prev["equity_usd"].iloc[-1]) if len(prev) else 0.0)
-        lines.append(f"- **{info.get('name', sid)}** ({sid}): P&L since live {_fmt_usd(pnl)}, today {_fmt_usd(day)}. "
-                     f"Live since {s.get('since', '')[:10]}: {s.get('reason', '')}")
-    if not live:
+        stage = "live" if s["status"] == "live" else f"probation at {pcap:.0%} weight"
+        lines.append(f"- **{info.get('name', sid)}** ({sid}, {stage}): P&L {_fmt_usd(pnl)}, today {_fmt_usd(day)}. "
+                     f"Since {str(s.get('since', ''))[:10]}: {s.get('reason', '')}")
+    if not holders:
         lines.append("- none")
-    lines.append(f"- Shadow: {sum(1 for s in status if s['status'] == 'shadow')} strategies simulated with zero capital")
+    lines.append("")
+
+    # pipeline: generator → shadow → probation → live, with the risk officer cutting
+    counts = {k: sum(1 for s in status if s["status"] == k) for k in ("shadow", "probation", "live", "cut", "retired")}
+    m["pipeline"] = counts
+    lines += ["## Pipeline",
+              f"- Shadow (zero capital) {counts['shadow']} · probation {counts['probation']} · live {counts['live']} "
+              f"· cut {counts['cut']} · retired {counts['retired']}"]
+    cut_today = [s for s in status if s["status"] == "cut" and str(s.get("since", ""))[:10] == today.isoformat()]
+    for s in cut_today:
+        lines.append(f"- Risk officer cut {s['strategy_id']}: {s.get('reason', '')}")
+    try:
+        from quant.generator import scoreboard
+        top = scoreboard.table(scoreboard.load(db))[:5]
+    except Exception:  # noqa: BLE001  (a missing scoreboard must not break the report)
+        top = []
+    if top:
+        m["scoreboard_top"] = [r["group"] for r in top]
+        lines.append("- Generator priorities (feedback score, higher gets more search budget): "
+                     + ", ".join(f"{r['group']} {r['score']:.2f}" for r in top))
     lines.append("")
 
     # orders today
@@ -123,10 +145,14 @@ def build_daily_report(ctx, res=None, changes=None) -> tuple[str, dict]:
                          + ("" if c.result.get("passed") else f". Not promoted: {c.result['reasons'][0]}"))
         lines.append("")
     if changes:
-        lines.append("## Promotions and demotions")
+        lines.append("## Stage changes tonight")
+        admits = [ch for ch in changes if ch.new == "shadow" and ch.old in (None, "", "candidate", "new")]
         for ch in changes:
-            if ch.new in ("live", "demoted") or ch.old == "live":
+            if ch not in admits:
                 lines.append(f"- {ch.strategy_id}: {ch.old} → {ch.new}. {ch.reason}")
+        if admits:
+            lines.append(f"- {len(admits)} new strategies admitted to shadow: "
+                         + ", ".join(ch.strategy_id for ch in admits[:10]) + ("…" if len(admits) > 10 else ""))
         lines.append("")
 
     # data quality + ops
@@ -139,7 +165,7 @@ def build_daily_report(ctx, res=None, changes=None) -> tuple[str, dict]:
     if au:
         lines.append(f"- GitHub Actions minutes this month: {au[0]['minutes_used']:.0f} (projected {au[0]['projected']:.0f} "
                      f"of the {cfg['actions']['target_minutes']} target)")
-    lines += ["", "_Paper trading only. Five days of results are not statistically meaningful; see the verdict._"]
+    lines += ["", "_Paper trading only. A few weeks of results are not statistically meaningful; see the checkpoint verdicts._"]
     return "\n".join(lines), m
 
 

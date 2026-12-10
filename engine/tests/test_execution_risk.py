@@ -10,7 +10,8 @@ import pytest
 
 from jobs.common import slot_run_id
 from jobs.fakes import FakeAlpaca
-from quant.allocator.allocator import book_targets, max_dd, nightly_review, strategy_weights
+from quant.allocator import lifecycle as lc
+from quant.allocator.allocator import book_targets, strategy_weights
 from quant.backtest.costs import build_cost_model
 from quant.config import LiveTradingRefused
 from quant.db.client import MemoryDB, PostgrestDB, _jsonable
@@ -463,44 +464,145 @@ def test_book_targets_push_clips_back_into_strategies(cfg, meta):
     assert bt.per_strategy["B"]["SPY"] == pytest.approx(0.15)
 
 
-def _ev(passed, sr=1.2, dsr=0.97):
-    return {"passed": passed, "oos_sharpe": sr, "dsr": dsr, "pbo": 0.1}
+def _ev(passed, sr=1.2, dsr=0.97, dd=0.10, pbo=0.1, trades=80, fragile=False):
+    return {"passed": passed, "oos_sharpe": sr, "dsr": dsr, "pbo": pbo, "oos_max_dd": dd, "oos_trades": trades,
+            "fragile": fragile}
 
 
-def test_nightly_review_demote_promote_baseline(cfg):
-    dd = pd.Series([0.0, -0.06, -0.06, 0.01])
-    assert max_dd(dd) >= cfg["allocator"]["demote_drawdown"]
-    status = {"A": "live", "BASE": "live", "B": "candidate", "C": "candidate"}
-    ch = nightly_review(status, {"A": dd, "BASE": pd.Series([0.001, 0.0])}, {"A": (0.0, 0.01), "BASE": (0.0, 0.01)},
-                        {"B": _ev(True), "C": _ev(False)}, {}, cfg, day0=True, oos_returns={}, baseline_id="BASE")
-    by = {c.strategy_id: c for c in ch}
-    assert by["A"].new == "demoted" and "drawdown" in by["A"].reason
-    assert by["B"].new == "live" and by["BASE"].new == "shadow" and by["C"].new == "shadow"
+NOW = pd.Timestamp("2027-02-01 22:13", tz="UTC")
 
 
-def test_nightly_review_baseline_fallback_and_shadow_requirement(cfg):
-    ch = nightly_review({}, {}, {}, {"X": _ev(False), "BASE": _ev(False)}, {}, cfg, day0=True, oos_returns={},
-                        baseline_id="BASE")
-    by = {c.strategy_id: c for c in ch}
-    assert by["BASE"].new == "live" and "baseline" in by["BASE"].reason and by["X"].new == "shadow"
-    # after Day 0 a passed strategy needs shadow days that don't contradict the backtest
-    status = {"BASE": "live", "Y": "shadow"}
-    ch = nightly_review(status, {"BASE": pd.Series([0.001])}, {"Y": (0.001, 0.01)}, {"Y": _ev(True)}, {"Y": pd.Series([0.0])},
-                        cfg, day0=False, oos_returns={}, baseline_id="BASE")
-    assert not any(c.new == "live" for c in ch)
-    ch = nightly_review(status, {"BASE": pd.Series([0.001])}, {"Y": (0.001, 0.01)}, {"Y": _ev(True)},
-                        {"Y": pd.Series([0.002, 0.0, 0.001])}, cfg, day0=False, oos_returns={}, baseline_id="BASE")
-    assert {c.strategy_id: c.new for c in ch} == {"Y": "live", "BASE": "shadow"}
-    # a live strategy whose live P&L is far below expectation is demoted (z < −2)
-    ch = nightly_review({"Z": "live"}, {"Z": pd.Series([-0.02] * 4)}, {"Z": (0.001, 0.005)}, {}, {}, cfg, False, {})
-    assert ch[0].new == "demoted" and "z-score" in ch[0].reason
+def _days(vals, end="2027-02-01"):
+    return pd.Series(vals, index=pd.bdate_range(end=end, periods=len(vals)), dtype=float)
 
 
-def test_nightly_review_respects_correlation_with_live(cfg):
+def _st(status="candidate", fwd=(), exp=(0.0005, 0.01), bt_dd=0.10, group="g", ev=None, since=None, oos=None):
+    return lc.StrategyState(status, pd.Timestamp(since, tz="UTC") if since else None, _days(list(fwd)), exp, bt_dd,
+                            group, ev, oos)
+
+
+def test_screen_is_looser_than_strict_but_still_a_bar(cfg):
+    assert lc.screen_pass(_ev(True), cfg)[0]
+    assert lc.screen_pass(_ev(False, sr=0.7, dsr=0.0, dd=0.20, pbo=0.4), cfg)[0]  # failed strict, clears the screen
+    ok, why = lc.screen_pass(_ev(False, sr=0.4, dd=0.30, pbo=0.6, trades=10, fragile=True), cfg)
+    assert not ok and all(w in why for w in ("Sharpe", "drawdown", "PBO", "trades", "2× costs"))
+    assert not lc.screen_pass(None, cfg)[0]
+
+
+def test_risk_officer_drawdown_limit_scales_with_the_backtest(cfg):
+    ro = cfg["risk_officer"]
+    # backtest max DD 4% → limit max(3% floor, 1.5 × 4%) = 6%: a 7% drawdown is cut, a 5% one isn't
+    assert "drawdown" in lc.risk_check(_days([0.0, -0.035, -0.035]), (0.0, 0.05), 0.04, cfg)
+    assert lc.risk_check(_days([0.0, -0.025, -0.025]), (0.0, 0.05), 0.04, cfg) is None
+    # a deep backtest drawdown never allows more than the cap
+    assert "limit 10.0%" in lc.risk_check(_days([-0.06, -0.06]), (0.0, 0.05), 0.40, cfg)
+    # z rule: needs z_min_sessions, then cuts results far below the backtest
+    bad = [-0.02] * ro["z_min_sessions"]
+    assert "z-score" in lc.risk_check(_days(bad), (0.001, 0.005), 0.5, {**cfg, "risk_officer": {**ro, "dd_cap": 1.0}})
+    assert lc.risk_check(_days(bad[:-1]), (0.001, 0.005), 0.5, {**cfg, "risk_officer": {**ro, "dd_cap": 1.0}}) is None
+    assert lc.risk_check(_days([]), (0.0, 0.01), 0.1, cfg) is None
+
+
+def test_lifecycle_day0_strict_pass_goes_live_and_screened_take_shadow_seats(cfg):
+    states = {"S": _st(ev=_ev(True)), "M": _st(ev=_ev(False, sr=0.8, dsr=0.0), group="h"),
+              "F": _st(ev=_ev(False, sr=0.2)), "BASE": _st(ev=_ev(False, sr=0.6))}
+    by = {c.strategy_id: c for c in lc.review(states, cfg, NOW, day0=True, baseline_id="BASE")}
+    assert by["S"].new == "live" and "passed validation" in by["S"].reason
+    assert by["M"].new == "shadow" and "screen passed" in by["M"].reason
+    assert "F" not in by  # failed the screen: no seat, stays a candidate
+    assert "BASE" not in by  # something holds capital, so the baseline isn't needed
+
+
+def test_lifecycle_baseline_fallback_and_step_aside(cfg):
+    ch = lc.review({"X": _st(ev=_ev(False, sr=0.2)), "BASE": _st()}, cfg, NOW, day0=True, baseline_id="BASE")
+    assert [(c.strategy_id, c.new) for c in ch] == [("BASE", "live")]
+    # probation doesn't displace the baseline; full live does
+    p = cfg["pipeline"]
+    good = [0.002] * p["probation_sessions"]
+    states = {"BASE": _st("live", [0.0] * 3), "P": _st("probation", good, since="2026-12-01")}
+    ch = {c.strategy_id: c.new for c in lc.review(states, cfg, NOW, baseline_id="BASE")}
+    assert ch == {"P": "live", "BASE": "shadow"}
+
+
+def test_lifecycle_shadow_to_probation_needs_sessions_and_consistency(cfg):
+    p = cfg["pipeline"]
+    n = p["shadow_min_sessions"]
+    ev = _ev(False, sr=0.8, dsr=0.0)
+    early = {"A": _st("shadow", [0.001] * (n - 1), ev=ev, since="2026-12-01")}
+    assert not lc.review(early, cfg, NOW)  # not enough sessions yet
+    ok = {"A": _st("shadow", [0.001] * n, ev=ev, since="2026-12-01")}
+    ch = lc.review(ok, cfg, NOW)
+    assert ch[0].new == "probation" and f"{p['probation_capital']:.0%}" in ch[0].reason
+    # a strict pass needs fewer shadow sessions
+    strict = {"A": _st("shadow", [0.001] * p["strict_shadow_min_sessions"], ev=_ev(True), since="2026-12-01")}
+    assert lc.review(strict, cfg, NOW)[0].new == "probation"
+    # results far below the backtest retire it instead
+    bad = {"A": _st("shadow", [-0.02] * n, exp=(0.001, 0.005), ev=ev, since="2026-12-01")}
+    assert lc.review(bad, cfg, NOW)[0].new == "retired"
+    # out of time
+    old = {"A": _st("shadow", [0.0] * p["shadow_max_sessions"], exp=(0.0, 0.01), since="2026-10-01")}
+    old["A"].forward.iloc[0] = -0.05  # z below probation_min_z but not a contradiction
+    assert lc.review(old, cfg, NOW)[0].new == "retired"
+
+
+def test_lifecycle_capital_slots_correlation_and_cuts(cfg):
+    p, a = cfg["pipeline"], cfg["allocator"]
     r = _r(0.01, n=300, seed=5)
-    ch = nightly_review({"L": "live"}, {"L": pd.Series([0.0])}, {}, {"N": _ev(True)}, {}, cfg, True,
-                        {"L": r, "N": r * 1.1})
-    assert not any(c.strategy_id == "N" and c.new == "live" for c in ch)
+    n = p["shadow_min_sessions"]
+    states = {f"L{i}": _st("live", [0.001] * 3, oos=_r(0.01, n=300, seed=10 + i)) for i in range(a["max_live"] - 1)}
+    states["A"] = _st("shadow", [0.001] * n, ev=_ev(False, sr=0.8), since="2026-12-01", oos=r)
+    states["B"] = _st("shadow", [0.0015] * n, ev=_ev(False, sr=0.8), since="2026-12-01", oos=r * 1.1)
+    ch = {c.strategy_id: c.new for c in lc.review(states, cfg, NOW)}
+    assert list(ch.values()).count("probation") == 1  # one free slot, and A/B are too correlated anyway
+    # the risk officer cuts a capital holder nightly too
+    states = {"L": _st("live", [-0.05, -0.05], bt_dd=0.04, since="2027-01-20")}
+    ch = lc.review(states, cfg, NOW)
+    assert ch[0].new == "cut" and ch[0].reason.startswith("risk officer:")
+
+
+def test_lifecycle_admission_seats_diversity_and_cooldown(cfg):
+    p = cfg["pipeline"]
+    ev = _ev(False, sr=0.8, dsr=0.0)
+    states = {f"G{i}": _st(ev=ev, group="same") for i in range(p["max_shadow_per_family"] + 2)}
+    states["H"] = _st(ev=ev, group="other")
+    states["C"] = _st("cut", ev=ev, group="third", since="2027-01-25")  # cut 5 sessions ago: cooling down
+    ch = lc.review(states, cfg, NOW, admit_only=True)
+    seated = [c.strategy_id for c in ch if c.new == "shadow"]
+    assert len([s for s in seated if s.startswith("G")]) == p["max_shadow_per_family"] and "H" in seated
+    assert "C" not in seated
+    states["C"].since = pd.Timestamp("2026-11-01", tz="UTC")
+    assert "C" in [c.strategy_id for c in lc.review(states, cfg, NOW, admit_only=True)]
+    # admit_only never promotes or cuts
+    states = {"L": _st("live", [-0.05, -0.05], bt_dd=0.04), "S": _st("shadow", [0.001] * 30, ev=ev, since="2026-12-01")}
+    assert lc.review(states, cfg, NOW, admit_only=True) == []
+
+
+def test_scoreboard_thompson_floor_decay_and_events(cfg):
+    from quant.generator import scoreboard as sb
+
+    ev = {"a1": _ev(False, sr=0.8), "a2": _ev(False, sr=0.8), "b1": _ev(False, sr=0.1)}
+    changes = lc.review({k: _st(ev=e, group=k[0]) for k, e in ev.items()}, cfg, NOW, admit_only=True)
+    events = lc.scoreboard_events(changes, ev, {"a1": "a", "a2": "a", "b1": "b"}, cfg)
+    assert sorted(events) == [("a", "screen_pass"), ("a", "screen_pass"), ("b", "screen_fail")]
+    sc = sb.update({}, events + [("a", "graduated"), ("b", "cut")], cfg)
+    assert sb.mean(sc["a"]) > sb.mean(sc["b"]) and sc["a"]["n"]["screen_pass"] == 2
+    rng = np.random.default_rng(0)
+    alloc = [sb.allocate(["a", "b", "c"], sc, 300, cfg, rng) for _ in range(200)]
+    assert all(sum(x.values()) == 300 for x in alloc)
+    assert np.mean([x["a"] for x in alloc]) > np.mean([x["b"] for x in alloc])
+    assert min(x["b"] for x in alloc) >= int(cfg["scoreboard"]["explore_floor"] * 300)  # never starved
+    d = sb.decay(sc, cfg)
+    a0, b0 = cfg["scoreboard"]["prior"]
+    assert a0 < d["a"]["alpha"] < sc["a"]["alpha"] and b0 < d["b"]["beta"] < sc["b"]["beta"]
+
+
+def test_mark_out_closes_simulated_shares_keeping_pnl():
+    from quant.ledger.ledger import VirtualBook
+
+    b = VirtualBook("S", "US", 0.0, shadow=True)
+    b.fill("SPY", 10, 100.0)
+    b.mark_out({"SPY": 105.0})
+    assert b.qty == {} and b.cash == pytest.approx(50.0) and b.value({}) == pytest.approx(50.0)
 
 
 # ---- registry, run ids, DB --------------------------------------------------------------------
