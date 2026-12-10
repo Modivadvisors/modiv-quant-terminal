@@ -1,7 +1,7 @@
 # Nightly research (SPEC §9.3, §9.5): 22:13 UTC Mon–Fri, deep run Saturday 15:13 UTC, and Day 0 by
 # hand (workflow_dispatch). Refreshes data, runs the variant generator and validation, stores every
-# trial, runs the promote/demote review and writes the daily report (and, after the last test
-# session, the verdict). Research depth shrinks automatically if Actions minutes are on pace to
+# trial, runs the pipeline review (D-033: shadow → probation → live, retirements, feedback scores)
+# and writes the daily report (plus a checkpoint verdict when one is due). Research depth shrinks automatically if Actions minutes are on pace to
 # exceed the monthly target.
 name: research
 
@@ -44,6 +44,11 @@ jobs:
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
     steps:
       - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        working-directory: .
+      - name: Repository visibility (free minutes on public repos)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "REPO_PRIVATE=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private || echo true)" >> "$GITHUB_ENV"
         working-directory: .
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

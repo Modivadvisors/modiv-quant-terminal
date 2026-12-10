@@ -1,0 +1,81 @@
+# Strategy lab (D-033): the "generator" role. Runs every 3 hours, day and night, weekends included.
+# Each run is a genetic search guided by the feedback scoreboard. It skips genomes it has already
+# tested, records every trial (rejects too) for the multiple-testing correction, and fills free
+# shadow seats. It never trades and never moves capital: the trade run (incubator + risk officer)
+# and the nightly research review do that.
+# Public repo: standard-runner minutes are free. Private repo: the lab steps aside when the monthly
+# minutes are on pace to exceed the target, so the nightly research run keeps priority.
+name: lab
+
+on:
+  schedule:
+    - cron: "43 1,4,7,10,13,16,19 * * *"   # every 3h, avoiding :00/:30 and the 22:13 research run
+  workflow_dispatch:
+    inputs:
+      budget:
+        description: "Override the number of variants (blank = config lab.budget_per_run)"
+        required: false
+        default: ""
+
+concurrency:
+  group: research          # shared with research.yml: one search at a time, never cancelled
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75    # ends before 15:13/22:13 research, so it never displaces a pending research run
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+      ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+      ALPACA_BASE_URL: https://paper-api.alpaca.markets
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+    steps:
+      - run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+        working-directory: .
+      - name: Repository visibility (free minutes on public repos)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "REPO_PRIVATE=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private || echo true)" >> "$GITHUB_ENV"
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.11"
+      - name: Restore virtualenv
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: engine/.venv
+          key: venv-run-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('engine/pyproject.toml') }}
+      - name: Install
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet --upgrade pip
+          .venv/bin/pip install --quiet -e .
+      - name: Restore market-data cache (read only; the research run refreshes it)
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/.cache
+          key: data-v1-${{ github.run_id }}
+          restore-keys: data-v1-
+      - name: Lab run
+        env:
+          BUDGET: ${{ inputs.budget }}
+        run: |
+          ARGS=(--lab)
+          if [[ "$BUDGET" =~ ^[0-9]+$ ]]; then ARGS+=(--budget "$BUDGET"); fi
+          .venv/bin/python -m jobs.research_run "${ARGS[@]}"
+      - name: Log Actions minutes
+        if: always()
+        run: .venv/bin/python -m jobs.log_minutes --started "$JOB_STARTED" --workflow lab || true

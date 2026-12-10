@@ -108,6 +108,16 @@ restricted to alpaca.markets domains (2026-12-10):
   busy times; `concurrency` groups are repository-wide; jobs are billed per job, rounded up to the
   minute; `actions/cache` keys are immutable, so the data cache is saved under a per-run key and
   restored by prefix. `ubuntu-latest` is used (D-022).
+- Checked later the same day against the docs source (github/docs repo, commit of 2026-12-10;
+  `content/billing/concepts/product-billing/github-actions.md`, `content/actions/reference/limits.md`,
+  `.../events-that-trigger-workflows.md`):
+  - "The use of standard GitHub-hosted runners is free: In public repositories". On private repos,
+    the included usage is now a dollar amount ($0.006/min on standard Linux) rather than a fixed
+    number of minutes.
+  - Free plan: 20 concurrent jobs on standard runners. A GitHub-hosted job runs for at most 6 hours.
+  - "In a public repository, scheduled workflows are automatically disabled when no repository
+    activity has occurred in 60 days." The engine writes to Supabase, not to git, so someone has to
+    commit at least every 60 days, or re-enable the workflows (D-033).
 
 ## Verdict sources: real-world readiness (checked 2026-12-10, web search)
 
