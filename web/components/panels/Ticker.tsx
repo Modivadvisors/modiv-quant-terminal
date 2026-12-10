@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { usePanel } from "../data";
+import { usePanel, useLiveRefresh } from "../data";
 import { Panel, Loading, Table, Empty, Kv, Pill } from "../ui";
 import Chart from "../Chart";
 import { bollinger, rsi, sma } from "@/lib/indicators";
@@ -8,9 +8,12 @@ import { cls, etStamp, n, pct, sgnUsd } from "@/lib/fmt";
 
 export default function TickerPanel({ sym, mkt }: { sym: string; mkt: "US" | "CN" }) {
   const { data: d, error } = usePanel<any>("ticker", { s: sym, m: mkt }, { refresh: 120_000 });
+  const full = mkt === "CN" && !sym.toUpperCase().endsWith(".TO") ? `${sym.toUpperCase()}.TO` : sym.toUpperCase();
+  const { data: lq } = usePanel<any>("quotes", { s: full }, { refresh: useLiveRefresh() });
   const [tf, setTf] = useState<"1D" | "15M">("1D");
   const [ov, setOv] = useState({ ma: true, bb: true, rsi: true });
   if (!d) return <Loading error={error} />;
+  const live = lq?.quotes?.[full] ?? d.quote;
   const src = tf === "1D" ? d.daily : d.intraday;
   const bars = src?.bars || [];
   const closes = bars.map((b: any) => ({ t: b.t, c: b.c }));
@@ -30,8 +33,11 @@ export default function TickerPanel({ sym, mkt }: { sym: string; mkt: "US" | "CN
     <div className="grid-main">
       <Panel title={`${d.symbol} ${d.meta?.name ? "— " + d.meta.name : ""}`} right={<span>{src?.currency || ""} {src?.delayed ? "DELAYED (YAHOO)" : ""}</span>} style={{ gridColumn: "span 9" }}>
         <div className="flex flex-wrap gap-2 items-center pb-1">
-          <span className="text-[18px] font-bold">{n(d.daily?.bars?.at(-1)?.c, 2)}</span>
-          <span className={cls(chg)}>{pct(chg, 2, true)}</span>
+          <span className="text-[18px] font-bold">{n(live?.last ?? d.daily?.bars?.at(-1)?.c, 2)}</span>
+          <span className={cls(live?.change_pct ?? chg)}>{pct(live?.change_pct ?? chg, 2, true)}</span>
+          {live && <span className={live.delayed ? "mut" : live.live ? "up" : "mut"}>
+            {live.delayed ? "DELAYED" : live.live ? "LIVE" : "LAST RUN"} {live.ts ? etStamp(live.ts) : ""}{live.source ? ` · ${String(live.source).toUpperCase()}` : ""}
+          </span>}
           <span className="ml-auto flex gap-1">
             <Pill on={tf === "1D"} onClick={() => setTf("1D")}>1D</Pill>
             <Pill on={tf === "15M"} onClick={() => setTf("15M")}>15M</Pill>

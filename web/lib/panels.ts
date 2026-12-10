@@ -1,9 +1,10 @@
 // Panel aggregators. Each returns plain JSON built from DB rows; every derived number has its formula
 // next to it so a figure on screen traces back to a row and a line of code.
 import "server-only";
-import { q, settings, num, Row } from "./db";
+import { q, settings, num, Row, MOCK } from "./db";
 import { etDate, marketStatus, nextTradeRun, testWindow, anyOpen, session } from "./calendar";
 import { yahooChart } from "./yahoo";
+import { liveQuotes } from "./live";
 
 const DAY = 86_400_000;
 
@@ -32,6 +33,46 @@ async function latestQuotes(symbols?: string[]): Promise<Record<string, Row>> {
     if (!o || (o.change_pct === null && r.change_pct !== null && r.ts === o.ts)) out[r.symbol] = r;
   }
   return out;
+}
+
+/** Live quotes (lib/live.ts) with the engine's last snapshot as the fallback for anything the live
+ *  sources cannot price. `source` says which: alpaca-iex / yahoo (live) or the snapshot's own source. */
+async function quotes(symbols: string[]): Promise<Record<string, Row>> {
+  const [snap, live] = await Promise.all([latestQuotes(symbols), MOCK ? Promise.resolve({}) : liveQuotes(symbols)]);
+  const out: Record<string, Row> = {};
+  for (const sym of symbols) {
+    const l = (live as Record<string, any>)[sym];
+    if (l && l.last !== null) out[sym] = { ...l, live: true };
+    else if (snap[sym]) out[sym] = { ...snap[sym], live: false };
+  }
+  return out;
+}
+
+/** Re-mark the broker book (latest engine positions) at live prices: per-position live prices and the
+ *  USD change in book value since the engine's last run. Cash doesn't move between runs, so
+ *  live equity ≈ last run's equity + delta. */
+async function liveMark() {
+  const head = await q("positions", { order: "ts.desc", limit: 1, select: "ts" });
+  const ts = head[0]?.ts;
+  const rows = ts ? (await q("positions", { eq: { ts } })).filter((r) => !r.strategy_id && Number(r.qty)) : [];
+  const syms = [...new Set(rows.map((r) => r.symbol as string))];
+  const qs = await quotes([...syms, "CAD=X"]);
+  const tot = await q("equity_curve", { eq: { scope: "total" }, order: "ts.desc", limit: 1 });
+  const fxRun = num(tot[0]?.usdcad) || 1;
+  const fxLive = qs["CAD=X"]?.live ? Number(qs["CAD=X"].last) : fxRun;
+  let delta = 0, marked = 0;
+  const px: Record<string, { last: number; live: boolean; ts: string | null }> = {};
+  for (const r of rows) {
+    const qt = qs[r.symbol];
+    const lastLive = qt?.live ? Number(qt.last) : Number(r.last);
+    px[r.symbol] = { last: lastLive, live: !!qt?.live, ts: qt?.ts ?? null };
+    const ca = r.sleeve === "CA";
+    const before = Number(r.market_value) / (ca ? fxRun : 1);
+    const after = Number(r.qty) * lastLive / (ca ? fxLive : 1);
+    delta += after - before;
+    if (qt?.live) marked++;
+  }
+  return { runTs: ts ?? null, delta, px, positions: rows.length, marked, usdcad: fxLive, asOf: new Date().toISOString() };
 }
 
 function etMidnightUtc(d: Date): number {
@@ -100,7 +141,7 @@ export async function status() {
   // green: heartbeat < 20 min old during market hours; outside hours the engine is idle by design
   const engine = ageMin === null ? "NO DATA" : open ? (ageMin < 20 ? "OK" : "STALE") : "IDLE";
   const tapeSyms: string[] = config.monitor?.ticker_tape || ["^GSPC", "^IXIC", "^GSPTSE", "ES=F", "CAD=X", "^VIX", "^TNX", "CL=F", "GC=F"];
-  const quotes = await latestQuotes(tapeSyms);
+  const quotes_ = await quotes(tapeSyms);
   const acctAge = acct[0] ? (now.getTime() - new Date(acct[0].ts).getTime()) / 60000 : null;
   return {
     now: now.toISOString(),
@@ -116,7 +157,7 @@ export async function status() {
     tradingEnabled: st.TRADING_ENABLED !== false,
     haltUntil: st.halt_until ?? null,
     actions: usage[0] ? { month: usage[0].month, used: num(usage[0].minutes_used), projected: num(usage[0].projected) } : null,
-    tape: tapeSyms.map((s) => ({ symbol: s, last: num(quotes[s]?.last), chg: num(quotes[s]?.change_pct), delayed: !!quotes[s]?.delayed })),
+    tape: tapeSyms.map((s) => ({ symbol: s, last: num(quotes_[s]?.last), chg: num(quotes_[s]?.change_pct), delayed: !!quotes_[s]?.delayed, live: !!quotes_[s]?.live })),
   };
 }
 
@@ -179,7 +220,9 @@ export async function main() {
     }
     curve.push({ t: new Date(r.ts).getTime() / 1000, eq: e, bench, spy, xiu });
   }
-  const last = eq.length ? Number(eq[eq.length - 1].equity_usd) : null;
+  const lm = await liveMark();
+  const runLast = eq.length ? Number(eq[eq.length - 1].equity_usd) : null;
+  const last = runLast === null ? null : runLast + lm.delta; // live re-mark of the last run's book
   const dayOpen = asOf(eq, etMidnightUtc(now) - 1, "equity_usd");
   const weekOpen = asOf(eq, weekStartUtc(now) - 1, "equity_usd");
   const pnl = (ref: number | null) => (last !== null && ref ? { usd: last - ref, pct: last / ref - 1 } : null);
@@ -210,7 +253,8 @@ export async function main() {
 
   return {
     day: done, days: tw.mode === "fixed" ? nDays : null, sessions: tw.mode === "fixed" ? sess : sess.slice(0, 1), window, startingUsd,
-    equity: last, pnl: { today: pnl(dayOpen), week: pnl(weekOpen), total: pnl(startingUsd) },
+    equity: last, equityRun: runLast, liveAsOf: lm.asOf, liveMarked: lm.marked, livePositions: lm.positions,
+    refs: { today: dayOpen, week: weekOpen, total: startingUsd }, pnl: { today: pnl(dayOpen), week: pnl(weekOpen), total: pnl(startingUsd) },
     sleeves: { us: us[0] ? num(us[0].equity_usd) : null, ca: ca[0] ? num(ca[0].equity_usd) : null, caCad: ca[0] ? num(ca[0].equity_cad) : null, usdcad: us[0] ? num(us[0].usdcad) : null },
     regime: regime[0] ? { label: regime[0].label, ts: regime[0].ts, components: regime[0].components } : null,
     curve, live, alerts: alerts.map((a) => ({ ts: a.ts, level: a.level, category: a.category, message: a.message })), trades,
@@ -241,9 +285,9 @@ export async function mkt() {
   const { config, events } = cfgOf(st);
   const mon: Record<string, string[]> = config.monitor || {};
   const all = [...new Set(Object.values(mon).flat())];
-  const quotes = await latestQuotes(all);
-  const row = (s: string) => ({ symbol: s, name: LABELS[s] || SECTOR_NAMES[s] || s, last: num(quotes[s]?.last),
-    chg: num(quotes[s]?.change_pct), delayed: !!quotes[s]?.delayed, ts: quotes[s]?.ts ?? null, source: quotes[s]?.source ?? null });
+  const qs = await quotes(all);
+  const row = (s: string) => ({ symbol: s, name: LABELS[s] || SECTOR_NAMES[s] || s, last: num(qs[s]?.last),
+    chg: num(qs[s]?.change_pct), delayed: !!qs[s]?.delayed, ts: qs[s]?.ts ?? null, source: qs[s]?.source ?? null, live: !!qs[s]?.live });
   const group = (k: string) => (mon[k] || []).map(row);
 
   // macro: last two prints of each series (FRED ids, BoC series as BOC_*)
@@ -254,7 +298,7 @@ export async function mkt() {
     if (!m) macro[r.series_id] = { date: r.date, value: num(r.value), prev: null };
     else if (m.prev === null && r.date !== m.date) m.prev = num(r.value);
   }
-  const usCurve = [["3M", "^IRX"], ["5Y", "^FVX"], ["10Y", "^TNX"], ["30Y", "^TYX"]].map(([t, s]) => ({ tenor: t, y: num(quotes[s]?.last) }));
+  const usCurve = [["3M", "^IRX"], ["5Y", "^FVX"], ["10Y", "^TNX"], ["30Y", "^TYX"]].map(([t, s]) => ({ tenor: t, y: num(qs[s]?.last) }));
   const dgs2 = macro.DGS2?.value ?? null;
   if (dgs2 !== null) usCurve.splice(1, 0, { tenor: "2Y", y: dgs2 });
   const caCurve = [["2Y", "BOC_GOC_2Y"], ["5Y", "BOC_GOC_5Y"], ["10Y", "BOC_GOC_10Y"], ["LONG", "BOC_GOC_LONG"]].map(([t, s]) => ({ tenor: t, y: macro[s]?.value ?? null }));
@@ -265,6 +309,7 @@ export async function mkt() {
     sectorsUs: group("sectors_us"), sectorsCa: group("sectors_ca"),
     usCurve, caCurve,
     macro: Object.entries(macro).map(([id, m]) => ({ id, name: MACRO_LABELS[id] || id, ...m })).sort((a, b) => a.id.localeCompare(b.id)),
+    asOf: new Date().toISOString(),
     events: (events || []).filter((e: any) => String(e.date) >= today).sort((a: any, b: any) => String(a.date).localeCompare(String(b.date))).slice(0, 25),
   };
 }
@@ -276,12 +321,13 @@ export async function ticker(raw: string, mkt: string) {
   const sym = raw.toUpperCase();
   const symbol = mkt === "CN" && !sym.endsWith(".TO") ? `${sym}.TO` : sym;
   const meta = universe.find((u: any) => u.symbol === symbol) || null;
-  const [daily, intraday, sig, pos, ords] = await Promise.all([
+  const [daily, intraday, sig, pos, ords, qt] = await Promise.all([
     yahooChart(symbol, "1y", "1d").catch((e) => ({ error: String(e.message || e) })),
     yahooChart(symbol, "5d", "15m").catch((e) => ({ error: String(e.message || e) })),
     q("signals", { eq: { symbol }, order: "ts.desc", limit: 300 }),
     q("positions", { eq: { symbol }, order: "ts.desc", limit: 50 }),
     q("orders", { eq: { symbol }, order: "submitted_at.desc", limit: 100 }),
+    quotes([symbol]),
   ]);
   const latestSig: Record<string, Row> = {};
   for (const s of sig) if (!latestSig[s.strategy_id]) latestSig[s.strategy_id] = s;
@@ -306,7 +352,7 @@ export async function ticker(raw: string, mkt: string) {
     }
   }
   return {
-    symbol, market: mkt, meta, daily, intraday,
+    symbol, market: mkt, meta, daily, intraday, quote: qt[symbol] ?? null,
     signals: Object.values(latestSig).map((s) => ({ strategy: s.strategy_id, ts: s.ts, value: num(s.value), weight: num(s.target_weight), status: s.status })),
     positions: pos.filter((p) => p.ts === lastPosTs).map((p) => ({ strategy: p.strategy_id, sleeve: p.sleeve, qty: num(p.qty), avg: num(p.avg_cost), last: num(p.last), mv: num(p.market_value), upnl: num(p.unrealized_pnl), shadow: p.shadow })),
     orders: ords.map((o) => ({ ts: o.submitted_at, side: o.side, qty: num(o.qty), status: o.status, fill: num(o.filled_avg_price), strategy: o.strategy_tag, broker: o.broker })),
@@ -329,20 +375,25 @@ export async function port() {
     q("sleeve_transfers", { order: "ts.desc", limit: 50 }),
     q("fills", { order: "ts.asc", limit: 5000, select: "symbol,ts,qty" }),
   ]);
-  const total = num(tot[0]?.equity_usd) || 0;
-  const usdcad = num(tot[0]?.usdcad) || 1;
+  const lm = await liveMark();
+  const runTotal = num(tot[0]?.equity_usd) || 0;
+  const total = runTotal + lm.delta; // re-marked at live prices (cash only changes when the engine trades)
+  const usdcad = lm.usdcad;
   const firstBuy: Record<string, string> = {};
   for (const f of fills) if (Number(f.qty) > 0 && !firstBuy[f.symbol]) firstBuy[f.symbol] = f.ts;
   const owners: Record<string, string[]> = {};
   for (const r of rows) if (r.strategy_id && !r.shadow && Number(r.qty)) (owners[`${r.sleeve}:${r.symbol}`] ||= []).push(r.strategy_id);
   const broker = rows.filter((r) => !r.strategy_id);
   const blotter = broker.map((r) => {
-    const mvUsd = Number(r.market_value) / (r.sleeve === "CA" ? usdcad : 1);
+    const px = lm.px[r.symbol];
+    const last = px ? px.last : Number(r.last);
+    const mvUsd = Number(r.qty) * last / (r.sleeve === "CA" ? usdcad : 1);
     const cost = Number(r.avg_cost) * Number(r.qty);
+    const pnl = (last - Number(r.avg_cost)) * Number(r.qty); // sleeve currency
     const fb = firstBuy[r.symbol];
     return {
-      symbol: r.symbol, sleeve: r.sleeve, qty: num(r.qty), avg: num(r.avg_cost), last: num(r.last), ccy: r.currency,
-      pnl: num(r.unrealized_pnl), pnlPct: cost ? Number(r.unrealized_pnl) / cost : null, weight: total ? mvUsd / total : null, mvUsd,
+      symbol: r.symbol, sleeve: r.sleeve, qty: num(r.qty), avg: num(r.avg_cost), last, live: !!px?.live, ccy: r.currency,
+      pnl, pnlPct: cost ? pnl / cost : null, weight: total ? mvUsd / total : null, mvUsd,
       owners: owners[`${r.sleeve}:${r.symbol}`] || [], daysHeld: fb ? Math.floor((Date.now() - new Date(fb).getTime()) / DAY) : null,
       sector: uni[r.symbol]?.sector ?? "?", assetType: uni[r.symbol]?.asset_type ?? "?",
     };
@@ -353,7 +404,7 @@ export async function port() {
     return Object.entries(m).map(([name, w]) => ({ name, w })).sort((a, b) => b.w - a.w);
   };
   return {
-    ts, total, usdcad, blotter,
+    ts, total, runTotal, usdcad, blotter, liveAsOf: lm.asOf, liveMarked: lm.marked,
     exposure: { sleeve: agg("sleeve"), sector: agg("sector"), assetType: agg("assetType") },
     cash: { usUsd: num(us[0]?.cash), caCad: num(ca[0]?.cash), reservedUsd: num(st.ledger?.reserved_usd), total: num(tot[0]?.cash) },
     transfers: transfers.map((t) => ({ ts: t.ts, direction: t.direction, usd: num(t.usd), fx: num(t.fx_rate), fxCost: num(t.fx_cost), cad: num(t.cad), norbert: num(t.norbert_cost_usd), source: t.fx_source })),
@@ -584,4 +635,6 @@ export const PANELS: Record<string, (p: URLSearchParams) => Promise<any>> = {
   status: () => status(), main: () => main(), mkt: () => mkt(), port: () => port(), trd: () => trd(), strat: () => strat(),
   "strat-detail": (p) => stratDetail(p.get("id") || ""), bt: () => bt(), risk: () => risk(), log: () => log(), rpt: () => rpt(), cfg: () => cfg(),
   ticker: (p) => ticker(p.get("s") || "SPY", p.get("m") === "CN" ? "CN" : "US"),
+  quotes: async (p) => ({ asOf: new Date().toISOString(), quotes: await quotes((p.get("s") || "").split(",").filter(Boolean).slice(0, 60)) }),
+  "live-mark": () => liveMark(),
 };

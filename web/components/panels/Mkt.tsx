@@ -1,5 +1,5 @@
 "use client";
-import { usePanel } from "../data";
+import { usePanel, useLiveRefresh } from "../data";
 import { Panel, Loading, Table, heat, Empty } from "../ui";
 import { CurveChart } from "../Chart";
 import { cls, n, pct, etStamp } from "@/lib/fmt";
@@ -8,7 +8,7 @@ const qcols = (dec = 2) => [
   { k: "n", h: "NAME", l: true, r: (r: any) => <span className="amb">{r.name}</span> },
   { k: "l", h: "LAST", r: (r: any) => n(r.last, r.last > 1000 ? 1 : dec), v: (r: any) => r.last },
   { k: "c", h: "CHG%", r: (r: any) => <span className={cls(r.chg)}>{pct(r.chg, 2, true)}</span>, v: (r: any) => r.chg },
-  { k: "d", h: "", r: (r: any) => (r.delayed ? <span className="mut">DELAYED</span> : "") },
+  { k: "d", h: "", r: (r: any) => (r.delayed ? <span className="mut">DELAYED</span> : r.live ? <span className="up">LIVE</span> : <span className="mut">LAST RUN</span>) },
 ];
 
 function Heat({ rows }: { rows: any[] }) {
@@ -27,7 +27,7 @@ function Heat({ rows }: { rows: any[] }) {
 }
 
 export default function MktPanel() {
-  const { data: d, error } = usePanel<any>("mkt");
+  const { data: d, error } = usePanel<any>("mkt", undefined, { refresh: useLiveRefresh() });
   if (!d) return <Loading error={error} />;
   const usd = d.fx.find((r: any) => r.symbol === "CAD=X");
   const oil = d.commodities.find((r: any) => r.symbol === "CL=F");
@@ -51,10 +51,10 @@ export default function MktPanel() {
         </div>
       </Panel>
       <Panel title="US INDICES" style={{ gridColumn: "span 4" }}><Table rows={d.usIndices} keyOf={(r: any) => r.symbol} cols={qcols()} /></Panel>
-      <Panel title="CANADA INDICES" right="YFINANCE, DELAYED" style={{ gridColumn: "span 4" }}><Table rows={d.caIndices} keyOf={(r: any) => r.symbol} cols={qcols()} /></Panel>
+      <Panel title="CANADA INDICES" style={{ gridColumn: "span 4" }}><Table rows={d.caIndices} keyOf={(r: any) => r.symbol} cols={qcols()} /></Panel>
       <Panel title="FUTURES" style={{ gridColumn: "span 4" }}><Table rows={d.futures} keyOf={(r: any) => r.symbol} cols={qcols()} /></Panel>
       <Panel title="US SECTORS (SPDR)" style={{ gridColumn: "span 6" }}><Heat rows={d.sectorsUs} /></Panel>
-      <Panel title="TSX SECTORS (ISHARES CAPPED)" right="DELAYED" style={{ gridColumn: "span 6" }}><Heat rows={d.sectorsCa} /></Panel>
+      <Panel title="TSX SECTORS (ISHARES CAPPED)" style={{ gridColumn: "span 6" }}><Heat rows={d.sectorsCa} /></Panel>
       <Panel title="VIX TERM STRUCTURE" style={{ gridColumn: "span 4" }}>
         <CurveChart unit="" series={[{ name: "VIX", color: "#ff9f1c", pts: d.vol.map((r: any) => ({ x: r.name.replace("VIX ", "") || "1M", y: r.last })) }]} />
         <div className="mut">{d.vol.length >= 3 && d.vol[1].last && d.vol[2].last ? `VIX/VIX3M ${n(d.vol[1].last / d.vol[2].last, 3)} ${d.vol[1].last / d.vol[2].last > 1 ? "BACKWARDATION (STRESS)" : "CONTANGO (CALM)"}` : ""}</div>
@@ -69,7 +69,7 @@ export default function MktPanel() {
       </Panel>
       <Panel title="FX" style={{ gridColumn: "span 4" }}><Table rows={d.fx} keyOf={(r: any) => r.symbol} cols={qcols(4)} /></Panel>
       <Panel title="COMMODITIES" style={{ gridColumn: "span 4" }}><Table rows={d.commodities} keyOf={(r: any) => r.symbol} cols={qcols()} /></Panel>
-      <Panel title="RATES (YAHOO, %)" style={{ gridColumn: "span 4" }}><Table rows={d.rates} keyOf={(r: any) => r.symbol} cols={qcols(3)} /></Panel>
+      <Panel title="RATES (%)" style={{ gridColumn: "span 4" }}><Table rows={d.rates} keyOf={(r: any) => r.symbol} cols={qcols(3)} /></Panel>
       <Panel title="MACRO PRINTS (FRED / BANK OF CANADA)" style={{ gridColumn: "span 6" }}>
         {d.macro.length ? (
           <Table rows={d.macro} keyOf={(r: any) => r.id} cols={[
@@ -94,7 +94,7 @@ export default function MktPanel() {
         ) : <Empty>NO UPCOMING EVENTS</Empty>}
       </Panel>
       <div className="mut px-1" style={{ gridColumn: "span 12" }}>
-        QUOTES: YAHOO FINANCE VIA THE ENGINE'S 15-MIN SNAPSHOT{d.usIndices[0]?.ts ? `, LAST ${etStamp(d.usIndices[0].ts)} ET` : ""}. TSX/CANADIAN DATA IS ~15 MIN DELAYED.
+        QUOTES REFRESH EVERY 5 S WHILE A MARKET IS OPEN{d.asOf ? `, LAST ${etStamp(d.asOf)} ET` : ""}. US-LISTED: ALPACA IEX, LIVE. TSX, INDICES, FUTURES, FX, RATES: YAHOO, LABELLED DELAYED WHEN THE QUOTE IS OVER 5 MIN OLD (FUTURES ~10 MIN, CBOE INDICES ~15 MIN). LAST RUN = ENGINE SNAPSHOT, LIVE SOURCE UNAVAILABLE.
         {d.usIndices[0]?.source === "mock" ? " MOCK DATA." : ""}
       </div>
     </div>

@@ -1,5 +1,5 @@
 "use client";
-import { usePanel } from "../data";
+import { usePanel, useLiveRefresh } from "../data";
 import { Panel, Loading, Kv, Table, Empty } from "../ui";
 import Chart from "../Chart";
 import { cls, etStamp, n, pct, sgnUsd, usd } from "@/lib/fmt";
@@ -7,7 +7,14 @@ import type { Screen } from "../Terminal";
 
 export default function MainPanel({ go }: { go: (s: Screen) => void }) {
   const { data: d, error } = usePanel<any>("main");
+  // live re-mark of the book every 5 s while a market is open (the rest of MAIN refreshes at 30 s)
+  const { data: lm } = usePanel<any>("live-mark", undefined, { refresh: useLiveRefresh() });
   if (!d) return <Loading error={error} />;
+  const equity = d.equityRun === null || d.equityRun === undefined ? d.equity : d.equityRun + (lm?.delta ?? d.equity - d.equityRun);
+  const pnlOf = (ref: number | null) => (equity !== null && ref ? { usd: equity - ref, pct: equity / ref - 1 } : null);
+  const pnl = d.refs ? { today: pnlOf(d.refs.today), week: pnlOf(d.refs.week), total: pnlOf(d.refs.total) } : d.pnl;
+  const markAt = lm?.asOf ?? d.liveAsOf;
+  const markedLive = (lm?.marked ?? d.liveMarked) > 0;
   const P = ({ k, p }: { k: string; p: any }) => (
     <div className="flex justify-between gap-2">
       <span className="lbl">{k}</span>
@@ -31,11 +38,12 @@ export default function MainPanel({ go }: { go: (s: Screen) => void }) {
           <div className="mut">{sub}</div>
           {cont && !w.pause && w.nextPause && <div className="mut">NEXT PAUSE {w.nextPause[0]} → {w.nextPause[1]} (FLAT BEFORE)</div>}
         </div>
-        <Kv k="EQUITY (USD)" v={usd(d.equity, 2)} className="text-[15px] font-semibold" />
+        <Kv k="EQUITY (USD)" v={usd(equity, 2)} className="text-[15px] font-semibold" />
+        <div className="mut text-right">{markedLive ? `LIVE MARK ${etStamp(markAt)} ET` : d.livePositions ? "MARKED AT LAST RUN" : "NO POSITIONS"}</div>
         <Kv k="START" v={usd(d.startingUsd)} />
-        <P k="P&L TODAY" p={d.pnl.today} />
-        <P k="P&L WEEK" p={d.pnl.week} />
-        <P k="P&L TOTAL" p={d.pnl.total} />
+        <P k="P&L TODAY" p={pnl.today} />
+        <P k="P&L WEEK" p={pnl.week} />
+        <P k="P&L TOTAL" p={pnl.total} />
       </Panel>
       <Panel title="CONSOLIDATED EQUITY VS 70/30 SPY/XIU (USD)" right={<span><span style={{ color: "#ff9f1c" }}>■</span> BOOK <span style={{ color: "#e8e8e8" }}>■</span> BLEND <span style={{ color: "#4ea1ff" }}>■</span> SPY <span style={{ color: "#c77dff" }}>■</span> XIU</span>} style={{ gridColumn: "span 9" }}>
         {d.curve.length ? (

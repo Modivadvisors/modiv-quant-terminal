@@ -119,6 +119,16 @@ restricted to alpaca.markets domains (2026-12-10):
     activity has occurred in 60 days." The engine writes to Supabase, not to git, so someone has to
     commit at least every 60 days, or re-enable the workflows (D-033).
 
+## Dashboard live quotes (checked 2026-12-10 with live calls)
+- Alpaca market data `GET https://data.alpaca.markets/v2/stocks/snapshots?symbols=A,B&feed=iex`
+  (key headers `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY`) returns, per symbol, `latestTrade{p,t}`,
+  `latestQuote`, `minuteBar`, `dailyBar` and `prevDailyBar{c}`. Free plan = IEX feed, real time.
+- Yahoo `GET https://query1.finance.yahoo.com/v8/finance/spark?symbols=...&range=1d&interval=1m`
+  (≤ 20 symbols per call) returns `close[]`, `timestamp[]`, `previousClose` and `chartPreviousClose`.
+  This endpoint is unofficial and may rate-limit cloud IPs, so the dashboard falls back to the engine
+  snapshot. Observed delays: CME futures ~10 min, CBOE indices (^VIX, ^TNX, ^RUT) ~15 min; TSX `.TO`
+  near real time.
+
 ## Verdict sources: real-world readiness (checked 2026-12-10, web search)
 
 These back §5 of the final verdict (`engine/quant/reports/final.py`, `SOURCES`). They describe the

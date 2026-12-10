@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
-import { fetcher, RefreshCtx, usePanel } from "./data";
+import { fetcher, MarketOpenCtx, RefreshCtx, usePanel } from "./data";
 import { clock, etStamp, etTime, n, pct } from "@/lib/fmt";
 import MainPanel from "./panels/Main";
 import MktPanel from "./panels/Mkt";
@@ -75,6 +75,14 @@ export default function Terminal() {
 
   const { data: st } = useSWR("/api/panel/status", fetcher, { refreshInterval: (d: any) => (d?.marketOpen ? 30_000 : 300_000), revalidateOnFocus: true });
   const refresh = st?.marketOpen ? 30_000 : 300_000;
+  // the ticker tape re-prices every 5 s while a market is open (live quotes; status itself stays at 30 s)
+  const tapeSyms = (st?.tape || []).map((t: any) => t.symbol).join(",");
+  const { data: tq } = useSWR(tapeSyms ? `/api/panel/quotes?s=${encodeURIComponent(tapeSyms)}` : null, fetcher,
+    { refreshInterval: st?.marketOpen ? 5_000 : 60_000, revalidateOnFocus: true, keepPreviousData: true });
+  const tape = (st?.tape || []).map((t: any) => {
+    const l = tq?.quotes?.[t.symbol];
+    return l ? { ...t, last: l.last, chg: l.change_pct, delayed: !!l.delayed, live: !!l.live } : t;
+  });
   const { data: cfg } = useSWR("/api/panel/cfg", fetcher, { revalidateOnFocus: false });
 
   useEffect(() => {
@@ -158,12 +166,13 @@ export default function Terminal() {
   const engineCls = st?.engine === "OK" ? "up" : st?.engine === "IDLE" ? "amb" : "dn alert";
 
   return (
+    <MarketOpenCtx.Provider value={!!st?.marketOpen}>
     <RefreshCtx.Provider value={refresh}>
       <div className="min-h-screen flex flex-col">
         {/* top bar */}
         <header className="no-print flex items-stretch border-b border-[#2a2a2a] bg-black sticky top-0 z-20">
           <div className="px-2 py-0.5 font-bold amb whitespace-nowrap">MODIV QUANT TERMINAL</div>
-          <Tape items={st?.tape || []} />
+          <Tape items={tape} />
           <div className="flex items-center gap-1 px-1">
             <Badge name="NYSE" st={st?.markets?.NYSE} />
             <Badge name="TSX" st={st?.markets?.TSX} />
@@ -224,6 +233,7 @@ export default function Terminal() {
         </footer>
       </div>
     </RefreshCtx.Provider>
+    </MarketOpenCtx.Provider>
   );
 }
 

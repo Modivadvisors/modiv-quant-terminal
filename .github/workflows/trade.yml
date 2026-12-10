@@ -7,8 +7,8 @@ name: trade
 
 on:
   schedule:
-    - cron: "7,22,37,52 14-20 * * 1-5"
     - cron: "7 21 * * 1-5"
+    - cron: "7,22,37,52 14-20 * * 1-5"
   workflow_dispatch:
     inputs:
       dry:

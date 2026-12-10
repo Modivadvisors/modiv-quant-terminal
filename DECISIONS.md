@@ -183,3 +183,13 @@ Format: **D-NNN (date): decision.** Reason.
   weekly and pre-break verdicts start only once `test_trading_days` (5) sessions have traded, so a Friday
   start doesn't get a one-session verdict. With a Monday start the schedule is unchanged. Checkpoint 1 =
   Fri Dec 18 (6 sessions).
+- **D-035 (2026-12-10): The dashboard quotes live prices itself (Kai: "make sure it updates LIVE").**
+  The engine still writes a 15-min snapshot. The dashboard now reads quotes directly, server-side, from
+  market-data hosts only: Alpaca `data.alpaca.markets` snapshots (IEX feed) for US-listed symbols and
+  Yahoo's spark endpoint for TSX, indices, futures, FX and rates. It never touches the trading API.
+  Panels poll every 5 s while NYSE or TSX is open, and every 60 s otherwise. A Yahoo quote more than
+  5 min old while its market is open is labelled DELAYED. When neither source answers, the engine
+  snapshot is shown, labelled LAST RUN. MAIN and PORT re-mark the last broker positions at live prices:
+  equity = last run equity + Σ qty × (live − run price), with live USDCAD for the CA sleeve. That is a
+  display mark only; orders, risk and the ledger still use the engine's own run. Keys stay server-side,
+  and a 4 s cache caps upstream calls.

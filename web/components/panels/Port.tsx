@@ -1,23 +1,23 @@
 "use client";
-import { usePanel } from "../data";
+import { usePanel, useLiveRefresh } from "../data";
 import { Panel, Loading, Table, Empty, Kv, Bar } from "../ui";
 import { cls, etStamp, n, pct, sgnUsd, usd } from "@/lib/fmt";
 import type { Screen } from "../Terminal";
 
 export default function PortPanel({ go }: { go: (s: Screen) => void }) {
-  const { data: d, error } = usePanel<any>("port");
+  const { data: d, error } = usePanel<any>("port", undefined, { refresh: useLiveRefresh() });
   if (!d) return <Loading error={error} />;
   const Exp = ({ rows }: { rows: any[] }) => (rows.length ? <>{rows.map((r) => <Bar key={r.name} label={String(r.name).toUpperCase()} value={r.w} limit={1} fmt={(x) => pct(x, 1)} />)}</> : <Empty>FLAT</Empty>);
   return (
     <div className="grid-main">
-      <Panel title="POSITIONS BLOTTER" right={d.ts ? `AS OF ${etStamp(d.ts)} ET` : ""} style={{ gridColumn: "span 12" }}>
+      <Panel title="POSITIONS BLOTTER" right={d.ts ? `POSITIONS AS OF ${etStamp(d.ts)} ET · MARKED ${d.liveMarked ? "LIVE" : "AT LAST RUN"} ${etStamp(d.liveAsOf)} ET` : ""} style={{ gridColumn: "span 12" }}>
         {d.blotter.length ? (
           <Table rows={d.blotter} keyOf={(r: any) => `${r.sleeve}${r.symbol}`} initialSort={["w", -1]} onRow={(r: any) => go({ code: "TICKER", arg: r.symbol.replace(".TO", ""), mkt: r.sleeve === "CA" ? "CN" : "US" })} cols={[
             { k: "s", h: "SYMBOL", l: true, r: (r: any) => <span className="amb">{r.symbol}</span>, v: (r: any) => r.symbol },
             { k: "sl", h: "SLEEVE", l: true, r: (r: any) => r.sleeve, v: (r: any) => r.sleeve },
             { k: "q", h: "QTY", r: (r: any) => n(r.qty, 0), v: (r: any) => r.qty },
             { k: "a", h: "AVG COST", r: (r: any) => n(r.avg, 2) },
-            { k: "l", h: "LAST", r: (r: any) => n(r.last, 2) },
+            { k: "l", h: "LAST", r: (r: any) => <span title={r.live ? "live quote" : "price at the last engine run"}>{n(r.last, 2)}{r.live ? "" : <span className="mut"> R</span>}</span>, v: (r: any) => r.last },
             { k: "c", h: "CCY", l: true, hideSm: true, r: (r: any) => r.ccy },
             { k: "p", h: "P&L", r: (r: any) => <span className={cls(r.pnl)}>{sgnUsd(r.pnl, 2)}</span>, v: (r: any) => r.pnl },
             { k: "pp", h: "P&L %", r: (r: any) => <span className={cls(r.pnlPct)}>{pct(r.pnlPct, 2, true)}</span>, v: (r: any) => r.pnlPct },
@@ -27,7 +27,7 @@ export default function PortPanel({ go }: { go: (s: Screen) => void }) {
             { k: "sec", h: "SECTOR", l: true, hideSm: true, r: (r: any) => r.sector },
           ]} />
         ) : <Empty>NO POSITIONS</Empty>}
-        <div className="mut pt-1">P&L IN POSITION CURRENCY (CA LINES IN CAD). WEIGHT = USD MARKET VALUE ÷ CONSOLIDATED EQUITY {usd(d.total)}.</div>
+        <div className="mut pt-1">P&L IN POSITION CURRENCY (CA LINES IN CAD). WEIGHT = USD MARKET VALUE ÷ CONSOLIDATED EQUITY {usd(d.total)} (LIVE MARK; LAST RUN {usd(d.runTotal)}). R = PRICE FROM THE LAST RUN (NO LIVE QUOTE).</div>
       </Panel>
       <Panel title="EXPOSURE BY SLEEVE" style={{ gridColumn: "span 4" }}><Exp rows={d.exposure.sleeve} /></Panel>
       <Panel title="EXPOSURE BY SECTOR" style={{ gridColumn: "span 4" }}><Exp rows={d.exposure.sector} /></Panel>
