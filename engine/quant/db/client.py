@@ -119,6 +119,10 @@ class PostgrestDB(BaseDB):
     def _filters(eq: dict | None, gte: dict | None = None) -> dict:
         p = {}
         for k, v in (eq or {}).items():
+            if isinstance(v, (list, tuple, set)):  # membership: PostgREST in.(…), values double-quoted
+                vals = ",".join('"' + str(_jsonable(x)).replace('"', '\\"') + '"' for x in sorted(v, key=str))
+                p[k] = f"in.({vals})"
+                continue
             v = _jsonable(v)
             p[k] = "is.null" if v is None else f"eq.{str(v).lower() if isinstance(v, bool) else v}"
         for k, v in (gte or {}).items():
@@ -146,13 +150,22 @@ class PostgrestDB(BaseDB):
             self._req("POST", table, params={"on_conflict": on_conflict}, body=b,
                       prefer="resolution=merge-duplicates,return=minimal")
 
+    PAGE = 1000  # Supabase's default PostgREST max-rows: larger results are cut off silently, so page
+
     def select(self, table, eq=None, order=None, limit=None, columns="*", gte=None):
         p = {"select": columns, **self._filters(eq, gte)}
         if order:
             p["order"] = order
-        if limit:
+        if limit and limit <= self.PAGE:
             p["limit"] = str(limit)
-        return self._req("GET", table, params=p) or []
+            return self._req("GET", table, params=p) or []
+        out: list[dict] = []
+        while True:
+            want = self.PAGE if not limit else min(self.PAGE, limit - len(out))
+            rows = self._req("GET", table, params={**p, "limit": str(want), "offset": str(len(out))}) or []
+            out.extend(rows)
+            if len(rows) < want or (limit and len(out) >= limit):
+                return out
 
     def update(self, table, values, eq):
         self._req("PATCH", table, params=self._filters(eq), body=values, prefer="return=minimal")
@@ -184,8 +197,11 @@ class MemoryDB(BaseDB):
                 self.tables[table].append(r)
 
     def select(self, table, eq=None, order=None, limit=None, columns="*", gte=None):
-        eq = _jsonable(eq or {})
-        out = [r for r in self.tables[table] if all(r.get(k) == v for k, v in eq.items())]
+        eq = eq or {}
+        sets = {k: {_jsonable(x) for x in v} for k, v in eq.items() if isinstance(v, (list, tuple, set))}
+        eq = _jsonable({k: v for k, v in eq.items() if k not in sets})
+        out = [r for r in self.tables[table] if all(r.get(k) == v for k, v in eq.items())
+               and all(r.get(k) in v for k, v in sets.items())]
         for k, v in _jsonable(gte or {}).items():
             out = [r for r in out if r.get(k) is not None and r[k] >= v]
         if order:
