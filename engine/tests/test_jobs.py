@@ -9,7 +9,7 @@ from test_strategies import real_meta_market
 
 import jobs.market_snapshot as snap
 from jobs import kill, trade_run
-from jobs.common import make_ctx
+from jobs.common import finish, make_ctx
 from jobs.fakes import FakeAlpaca
 from jobs.trade_run import Deps, SafetyStop
 from quant.db.client import MemoryDB
@@ -266,3 +266,39 @@ def test_actions_minutes_projection():
     log_actions_minutes(db, 0.2, now)  # a skipped run still bills a whole minute
     row = log_actions_minutes(db, 2.5, now)
     assert row["minutes_used"] == 4 and row["projected"] == pytest.approx(4 / 10 * 31, abs=0.1)
+
+
+def test_final_verdict_after_five_sessions(panel):
+    """Milestone 9: run the whole five-session test week, then the template verdict (SPEC §12)."""
+    import numpy as np
+
+    from quant.reports.final import write_verdict
+    from quant.reports.verdict import maybe_write_verdict
+
+    db, w = MemoryDB(), World(panel)
+    _seed_live(db, _baseline())
+    rng = np.random.default_rng(7)
+    for day in (14, 15, 16, 17, 18):
+        for hm in ("14:37", "15:07", "15:37", "18:07", "21:07"):
+            w.last = {k: v * float(np.exp(rng.normal(0, 0.004))) for k, v in w.last.items()}
+            w.alpaca.prices.update({k: v for k, v in w.last.items() if not k.endswith(".TO")})
+            ctx, out = _run(db, w, f"2026-12-{day} {hm}")
+            finish(ctx, out["status"], summary=out)
+    def rctx(now):  # the verdict is written at the end of a research run
+        return make_ctx("research", "R", dry=True, now=pd.Timestamp(now, tz="UTC"), db=db)
+
+    before = rctx("2026-12-18 20:30")
+    assert maybe_write_verdict(before) is False and db.select("final_report") == []
+
+    ctx = rctx("2026-12-18 22:13")
+    assert maybe_write_verdict(ctx, panel) is True
+    rows = db.select("final_report")
+    assert len(rows) == 1
+    md_ = rows[0]["markdown"]
+    for heading in ("FINAL VERDICT", "## 1.", "## 2.", "## 3.", "## 4.", "## 5.", "## 6."):
+        assert heading in md_, heading
+    assert "NOT MEANINGFUL" in md_ and "Score:" in md_ and "SPY" in md_
+    assert "100% of 25 runs" in md_ and "Does this week prove anything? No." in md_
+    # rerunning replaces the row instead of adding one
+    write_verdict(ctx, [pd.Timestamp(f"2026-12-{d}") for d in (14, 15, 16, 17, 18)], panel)
+    assert len(db.select("final_report")) == 1

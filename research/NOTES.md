@@ -108,3 +108,23 @@ restricted to alpaca.markets domains (2026-12-10):
   busy times; `concurrency` groups are repository-wide; jobs are billed per job, rounded up to the
   minute; `actions/cache` keys are immutable, so the data cache is saved under a per-run key and
   restored by prefix. `ubuntu-latest` is used (D-022).
+
+## Verdict sources: real-world readiness (checked 2026-12-10, web search)
+
+These back §5 of the final verdict (`engine/quant/reports/final.py`, `SOURCES`). They describe the
+situation as found on this date. Re-check before acting on any of them.
+
+- **Alpaca live trading for Canadians:** an Alpaca staff reply on the community forum says Alpaca
+  doesn't accept accounts from Canada, because doing so needs Canadian registration.
+  <https://forum.alpaca.markets/t/live-trading-availability-for-canadian-residents/7027>.
+  Live trading outside the US is an invite-only beta
+  (<https://alpaca.markets/blog/non-us-live-trading-beta>). Paper accounts are open to anyone.
+- **Interactive Brokers Canada:** the TWS API docs page "Canadian Residents Restricted From
+  Programmatically Trading Canadian Products" cites CIRO/IIROC DMR 3200 A.1.(b)(i). API orders on
+  Canadian marketplaces are blocked for Canadian residents. US-listed products are not covered by
+  that restriction.
+- **Questrade API:** the getting-started docs say order execution is available to partner
+  developers only. Personal apps get account and market data.
+- **TFSA:** frequent trading inside a TFSA can be treated as carrying on a business, which makes the
+  gains taxable (Canadian Western Trust v. The King, Tax Court of Canada; EY TaxMatters, July 2023).
+  The report states this as general information and points to a tax professional.

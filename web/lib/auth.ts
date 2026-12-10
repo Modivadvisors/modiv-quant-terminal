@@ -5,10 +5,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export const COOKIE = "mqt_session";
 export const MAX_AGE_S = 60 * 60 * 24 * 14; // 14 days
 
+// SESSION_SECRET is optional (D-031): without it, the signing key is derived from the server-only
+// Supabase key, so there is one secret fewer to manage. Rotating that key logs everyone out.
 function secret(): string {
   const s = process.env.SESSION_SECRET || "";
-  if (s.length < 16) throw new Error("SESSION_SECRET must be set (16+ characters)");
-  return s;
+  if (s.length >= 16) return s;
+  const k = process.env.SUPABASE_SERVICE_KEY || "";
+  if (k.length >= 16) return createHmac("sha256", k).update("mqt-session-v1").digest("base64url");
+  throw new Error("SESSION_SECRET (16+ characters) or SUPABASE_SERVICE_KEY must be set");
 }
 
 function sign(payload: string): string {

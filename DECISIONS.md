@@ -117,3 +117,12 @@ Format: **D-NNN (date): decision.** Reason.
 - **D-030 (2026-12-10): Outside the test window, trade-workflow runs still write a market snapshot and a
   `monitor` heartbeat** (no broker calls), so MKT and the ticker tape stay current before Day 1 and after
   Day 5.
+- **D-031 (2026-12-10): `SESSION_SECRET` is optional on the dashboard.** When it is unset, the cookie
+  signing key is HMAC-SHA256(`SUPABASE_SERVICE_KEY`, "mqt-session-v1"). That key is already
+  server-only, so this removes one secret Kai would otherwise have to create. Setting `SESSION_SECRET`
+  still overrides it. Rotating the Supabase key logs every session out, which is acceptable.
+- **D-032 (2026-12-10): Verdict details the spec leaves open.** The readiness score is a fixed
+  100-point rubric (`final.py`, section 5) computed only from DB facts and the cited sources. Trade
+  runs that ended `ok`, `skipped` or `halted` (a deliberate safety stop) count as completed; `error`
+  and never-finished runs do not. The verdict is written once, by the first research run after the
+  last test session closes, and a rerun replaces it.

@@ -231,7 +231,7 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
     try:
         from quant.reports.verdict import maybe_write_verdict
 
-        maybe_write_verdict(ctx)
+        maybe_write_verdict(ctx, md)
     except Exception as exc:
         log.warn("report", "Verdict check failed", error=str(exc))
     return {"candidates": len(cands), "passed": sum(1 for e in evals.values() if e.get("passed")),
