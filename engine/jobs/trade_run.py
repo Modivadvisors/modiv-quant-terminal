@@ -463,6 +463,13 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
                               "updated_at": now} for o in state.sim.orders.values()], "client_order_id")
     save_books(db, state.books, now)
     heartbeat(ctx, "trade")
+    if ph["US"].closed and ph["CA"].closed:  # the post-close bookkeeping run writes tonight's report (D-040)
+        try:
+            from quant.reports.daily import write_daily_report
+
+            write_daily_report(ctx)
+        except Exception as exc:  # noqa: BLE001  (research rewrites it later; never fail the trade run)
+            log.warn("report", "Daily report failed", error=str(exc))
     return {"status": "ok", "orders": len(submitted), "live": len(live), "probation": len(probation),
             "shadow": len(shadow_ids), "cut": cut_now, "winding_down": winding, "regime": regime,
             "equity_usd": round(total, 2), "usdcad": usdcad, "stale": len(stale)}
@@ -772,6 +779,7 @@ def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdca
     cfg, meta = ctx.cfg, ctx.meta
     cm = build_cost_model(cfg, meta)
     notional = total * cfg["allocator"]["max_weight_per_strategy"]
+    log_rows: list[dict] = []
     for sid in shadow_ids:
         s, w = strategies.get(sid), sig.get(sid)
         if s is None or w is None:
@@ -798,6 +806,14 @@ def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdca
                 slip = float(cm.slippage_bps().get(sym, 8.0)) / 1e4
                 px = prices[sym] * (1 + slip if d > 0 else 1 - slip)
                 book.fill(sym, d, px)
+                log_rows.append({"ts": ctx.now, "run_id": ctx.run_id, "strategy_id": sid, "sleeve": sleeve,
+                                 "symbol": sym, "qty": d, "price": round(px, 4),
+                                 "currency": "CAD" if sleeve == "CA" else "USD"})
+    if log_rows:
+        try:  # the record is for the nightly report; a logging failure must never stop trading
+            ctx.db.insert("shadow_trades", log_rows)
+        except Exception as exc:  # noqa: BLE001
+            ctx.log.warn("shadow", "could not record shadow trades", error=str(exc))
 
 
 def write_positions_equity(ctx, state, us_pos, equity, cash, ca_val, usdcad, prices, total, md, sw) -> None:

@@ -336,6 +336,73 @@ def test_daily_report_shows_the_pipeline():
     assert m["scoreboard_top"][0] == "gen:momentum"
 
 
+def test_daily_report_lists_strategies_trades_and_next_session():
+    """D-040: every seated strategy with a TL;DR and its P&L, every real and simulated trade, and what to
+    watch next session (Thu Dec 17 → Fri Dec 18: checkpoint, last session before the pause, events)."""
+    from quant.reports.daily import tldr
+
+    db = MemoryDB()
+    now = "2026-12-17 21:30"
+    for sid, st, name, hyp in (
+            ("base", "live", "Inverse-vol baseline", "Hold a basket sized by inverse volatility. Rationale: risk parity "
+                                                     "diversifies. Second sentence."),
+            ("pp", "shadow", "Pairs KO/PEP", "Buy the laggard of KO/PEP when the spread z < -2. Rationale: they share "
+                                             "drivers, so gaps close.")):
+        db.upsert("strategies", {"strategy_id": sid, "name": name, "hypothesis": hyp,
+                                 "metrics": {"oos_sharpe": 0.7, "oos_max_dd": 0.18}}, "strategy_id")
+        db.upsert("strategy_status", {"strategy_id": sid, "status": st, "since": "2026-12-11"}, "strategy_id")
+    for ts, sid, pnl in (("2026-12-16 21:07", "base", 100.0), ("2026-12-17 21:07", "base", 40.0),
+                         ("2026-12-16 21:07", "pp", 0.0), ("2026-12-17 21:07", "pp", 75.5)):
+        db.insert("equity_curve", {"ts": pd.Timestamp(ts, tz="UTC"), "scope": f"strategy:{sid}", "equity_usd": pnl,
+                                   "alloc_usd": 70_000.0 if sid == "base" else None})
+    for ts, eq in (("2026-12-16 21:07", 100_500.0), ("2026-12-17 21:07", 100_300.0)):
+        db.insert("equity_curve", {"ts": pd.Timestamp(ts, tz="UTC"), "scope": "total", "equity_usd": eq})
+    t = pd.Timestamp("2026-12-17 15:07", tz="UTC")
+    db.upsert("orders", {"client_order_id": "r1-base-SPY-buy", "broker": "alpaca", "symbol": "SPY", "side": "buy",
+                         "qty": 3, "status": "filled", "submitted_at": t, "parts": {"base": 3}}, "client_order_id")
+    db.insert("fills", {"client_order_id": "r1-base-SPY-buy", "ts": t, "qty": 3, "price": 600.5, "slippage_bps": 2.0})
+    db.insert("trade_explanations", {"client_order_id": "r1-base-SPY-buy", "strategy_id": "base", "ts": t,
+                                     "rationale_text": "Baseline wants to buy 3 SPY: target 20%. Why: long text"})
+    db.insert("orders", {"client_order_id": "old", "broker": "alpaca", "symbol": "TLT", "side": "buy", "qty": 1,
+                         "submitted_at": pd.Timestamp("2026-12-16 15:07", tz="UTC"), "parts": {"base": 1}})
+    db.insert("shadow_trades", [{"ts": t, "strategy_id": "pp", "sleeve": "US", "symbol": "KO", "qty": 40,
+                                 "price": 70.1, "currency": "USD"},
+                                {"ts": t, "strategy_id": "pp", "sleeve": "US", "symbol": "PEP", "qty": -10,
+                                 "price": 150.2, "currency": "USD"}])
+    md_, m = build_daily_report(_ctx(db, now))
+
+    assert m["orders"] == 1 and m["fills"] == 1 and m["shadow_trades"] == 2  # yesterday's TLT order excluded
+    assert "## TL;DR" in md_ and "## Strategies (2 seated)" in md_ and "## Watch next session" in md_
+    assert "| Inverse-vol baseline | LIVE | −$60.00" in md_                    # 40 − 100
+    assert "Pairs KO/PEP | SHADOW ($0, simulated) | +$75.50" in md_
+    assert "Buy the laggard of KO/PEP when the spread z < -2. *Why:* they share drivers, so gaps close." in md_
+    assert "| BUY | 3 | SPY | 3 @ 600.50 | filled | Inverse-vol baseline |" in md_
+    assert "SPY: Baseline wants to buy 3 SPY: target 20%." in md_ and "long text" not in md_
+    assert "Pairs KO/PEP (2): BUY 40 KO @ 70.10; SELL 10 PEP @ 150.20" in md_
+    assert "Best today: Pairs KO/PEP +$75.50" in md_
+    assert m["next_session"] == "2026-12-18"
+    assert "last session before a break" in md_ and "Checkpoint 1" in md_
+    assert "US PPI" not in md_ and "Fri Dec 18" in md_
+    assert m["total_day_usd"] == pytest.approx(-200.0)
+    assert tldr("Rule only.") == ("Rule only.", "") and tldr(None) == ("", "")
+    assert tldr("Generated variant. ENTER x. Why it might work: Flows recur. Trends persist.") == \
+        ("Generated variant. ENTER x.", "Flows recur.")
+
+
+def test_shadow_fills_are_recorded(panel):
+    db, w = MemoryDB(), World(panel)
+    _seed_live(db, _baseline())
+    params, uni = FAMILIES["tsmom"].defaults[0]
+    s = FAMILIES["tsmom"].make(dict(params), list(uni))
+    db.upsert("strategies", {"strategy_id": s.id, "spec": to_spec(s), "metrics": {}, "name": s.name,
+                             "family": s.family}, "strategy_id")
+    db.upsert("strategy_status", {"strategy_id": s.id, "status": "shadow", "reason": "test"}, "strategy_id")
+    _run(db, w, "2026-12-14 15:07")
+    rows = db.select("shadow_trades")
+    assert rows and {r["strategy_id"] for r in rows} == {s.id}
+    assert all(r["qty"] != 0 and r["price"] > 0 and r["currency"] in ("USD", "CAD") for r in rows)
+
+
 def test_final_verdict_after_five_sessions(panel):
     """Milestone 9: run the whole five-session test week, then the template verdict (SPEC §12)."""
     import numpy as np

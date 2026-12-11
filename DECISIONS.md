@@ -254,3 +254,18 @@ Format: **D-NNN (date): decision.** Reason.
   (2% of the book). Entry and exit days are not double counted, so ordinary strategies score as before.
   Stored as `oos_round_trips` and `oos_rebalances`; `oos_trades` is their sum. Walk-forward clones carry
   no turnover series, so they still count round trips only.
+- **D-040 (2026-12-11): A fuller nightly report, written after the close.** Kai asked for a nightly
+  report listing the strategies used with a TL;DR, every trade, each strategy's gain or loss, the P/L,
+  and what to watch the next day. The report stays a fixed template with no LLM.
+  - *Sections:* TL;DR; book; regime; every seated strategy (live, probation, shadow), with P&L today
+    and since it started, backtest Sharpe and max drawdown, and a two-part summary taken from its
+    hypothesis (the rule, then the first sentence of its rationale); every real order with its fill and
+    stated reason; shadow strategies' simulated fills; watch next session (holidays, early closes,
+    trading pauses, the last session before a break, checkpoints, events from `events.yaml` with
+    UNVERIFIED marked, the regime's exposure scale, strategies near probation or graduation, capital
+    holders at half their risk-officer drawdown limit or worse, risk limits ≥ 80% used, halts).
+  - *Shadow trades are now recorded:* new table `shadow_trades` (RLS on, no policies). Until now only
+    shadow books' running P&L was stored. A failed insert is logged and never stops a trade run.
+  - *Written twice:* by the post-close trade run (~16:07 ET, both markets closed), so a report exists
+    even if research fails, and again by research (~17:13 ET), which adds research results and stage
+    changes. Same row (`daily_reports.date`), upserted.
