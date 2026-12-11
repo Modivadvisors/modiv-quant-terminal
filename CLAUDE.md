@@ -102,19 +102,19 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Per-strategy virtual sub-ledgers, netted into a single order per symbol per broker.
 
 ## Workflows
-- `trade.yml` cron `7,22,37,52 13-21 * * 1-5`, exits fast when NYSE and TSX are both closed, 10-min timeout.
+- `trade.yml` at `7,22,37,52 14-20` + `7 21` UTC Mon–Fri, exits fast when NYSE and TSX are both closed, 10-min timeout.
 - `research.yml` 22:13 UTC Mon–Fri plus Sat 15:13 UTC (deep run), 120-min timeout.
 - `lab.yml` at :43 every 3 h (01–19 UTC), 75-min timeout, sharing research's concurrency group.
-- **Who starts runs (D-037):** GitHub's `schedule:` proved unreliable here (1 run in 18 h, even after
-  the actor fix of D-036). Supabase `pg_cron` + `pg_net` call the workflow-dispatch API on the same UTC
-  times (`supabase/migrations/20261211000001_dispatcher.sql`, jobs `mqt-*`), using a fine-grained PAT in
-  Vault (`github_dispatch_token`). Check with `select * from ops.dispatch_status limit 20`. To change a
-  time, re-run `cron.schedule('<job>', '<cron>', ...)` and edit the migration to match. If a `cron:`
-  line is ever edited in a workflow, disable and re-enable that workflow afterwards (D-036).
+- **Who starts runs (D-037):** Supabase `pg_cron` + `pg_net`, not GitHub. GitHub's `schedule:` fired
+  once in 18 h here, so the workflows have no `schedule:` block. The jobs `mqt-*` call the
+  workflow-dispatch API at the times above (UTC; `supabase/migrations/20261211000001_dispatcher.sql`),
+  using a fine-grained PAT in Vault (`github_dispatch_token`, this repo only, Actions write). Check with
+  `select * from ops.dispatch_status limit 20` (204 = accepted, `no_token` = Vault secret missing). To
+  change a time, re-run `cron.schedule('<job>', '<cron>', ...)` and edit the migration to match.
 - `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
 - All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
-  minutes logged to the DB. Public repo: standard runners are free and no budget applies (keep a
-  commit at least every 60 days, or GitHub disables the schedules). Private repo: stay under
+  minutes logged to the DB. Public repo: standard runners are free and no budget applies (dispatch
+  runs don't depend on the 60-day inactivity rule). Private repo: stay under
   `actions.target_minutes`, with research depth reduced and the lab skipped if on pace to go over.
 
 ## Dashboard (`/web`)

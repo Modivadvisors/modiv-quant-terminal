@@ -6,9 +6,7 @@
 name: trade
 
 on:
-  schedule:
-    - cron: "7 21 * * 1-5"
-    - cron: "7,22,37,52 14-20 * * 1-5"
+  # Started by Supabase pg_cron through the dispatch API (D-037); no GitHub schedule.
   workflow_dispatch:
     inputs:
       dry:

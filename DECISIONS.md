@@ -219,3 +219,6 @@ Format: **D-NNN (date): decision.** Reason.
   is harmless. After the token is confirmed, the `schedule:` blocks come out of the workflow files, so
   GitHub has one start signal and runs aren't doubled. For Dec 11 (before the token), the session started
   `trade` by hand at each slot from 18:19 UTC. The 18:19 run booked the Day 0 transfer and sent 7 orders.
+  *Update 18:40 UTC:* Kai's token is in Vault. A test dispatch returned 204, and the `trade` run started
+  within a second (actor Modivadvisors). The session loop is stopped. The `schedule:` blocks are removed
+  from trade, research and lab, so pg_cron is the only start signal.

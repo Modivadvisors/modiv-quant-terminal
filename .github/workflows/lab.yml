@@ -8,8 +8,7 @@
 name: lab
 
 on:
-  schedule:
-    - cron: "43 1,4,7,10,13,16,19 * * *"   # every 3h, avoiding :00/:30 and the 22:13 research run
+  # Started by Supabase pg_cron through the dispatch API (D-037); no GitHub schedule.
   workflow_dispatch:
     inputs:
       budget:
