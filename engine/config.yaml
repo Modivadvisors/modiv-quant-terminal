@@ -208,6 +208,14 @@ schedule:
   intraday_flat_by_et: "15:45"  # intraday strategies flatten at the first run at/after this time
   heartbeat_stale_minutes: 20
 
+# Nightly email of the daily report (D-041). Credentials come only from GitHub secrets
+# SMTP_USER / SMTP_PASSWORD (a Gmail app password) / REPORT_EMAIL_TO (defaults to SMTP_USER).
+report_email:
+  enabled: true
+  smtp_host: smtp.gmail.com
+  smtp_port: 465                # SSL
+  subject_prefix: "MQT daily report"
+
 actions:
   monthly_budget_minutes: 2000
   target_minutes: 1500

@@ -146,6 +146,16 @@ restricted to alpaca.markets domains (2026-12-10):
   Repository selection is not a URL parameter, so the repo is picked by hand.
 - Observed: GitHub `schedule:` fired 1 of ~45 slots in 18 h after re-enabling (D-037).
 
+## Report email: Gmail SMTP (checked 2026-12-11)
+- Google's Workspace help page "Send email from a printer, scanner, or app"
+  (https://support.google.com/a/answer/176600) lists the SMTP server as `smtp.gmail.com`, port 465 for
+  SSL (587 for TLS), with sign-in by the full email address and an app password. support.google.com
+  could not be fetched from the build session (host not allowed), so this was read from Google's own
+  search result summary. Confirm on first send.
+- App passwords need 2-Step Verification on the account (g.co/2sv) and are created at
+  myaccount.google.com/apppasswords. Python's `smtplib.SMTP_SSL` + `ssl.create_default_context()` is
+  used (standard library).
+
 ## Verdict sources: real-world readiness (checked 2026-12-10, web search)
 
 These back §5 of the final verdict (`engine/quant/reports/final.py`, `SOURCES`). They describe the

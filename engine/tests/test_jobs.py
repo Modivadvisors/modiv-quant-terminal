@@ -542,3 +542,33 @@ def test_lab_run_records_trials_skips_seen_genomes_and_learns(panel):
     assert not any(r["status"] in ("live", "probation") and r.get("previous") == "shadow" for r in db.select("strategy_status"))
     scores = db.get_setting("family_scores")
     assert scores and all(0 < v["alpha"] and 0 < v["beta"] for v in scores.values())
+
+
+def test_email_report_sends_once_per_trading_day(monkeypatch):
+    """D-041: the nightly email renders the report, sends it once, and skips weekends and missing secrets."""
+    from jobs import email_report
+    from quant.reports.email import md_to_html
+
+    db = MemoryDB()
+    db.upsert("daily_reports", {"date": "2026-12-15", "markdown": "# T\n\n## TL;DR\n- **a** *b*\n  - c\n\n| x | y |\n|---|---|\n| 1 | 2 |",
+                                "metrics": {"total_equity": 99530.6, "total_day": -0.0002, "orders": 7}}, "date")
+    sent = []
+    ctx = _ctx(db, "2026-12-15 22:40")
+    ctx.dry = False
+    monkeypatch.delenv("SMTP_USER", raising=False)
+    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+    assert email_report.run(ctx, sender=lambda *a: sent.append(a))["reason"] == "smtp secrets missing"
+    monkeypatch.setenv("SMTP_USER", "bot@example.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "app-password-x")
+    monkeypatch.delenv("REPORT_EMAIL_TO", raising=False)
+    out = email_report.run(ctx, sender=lambda *a: sent.append(a))
+    assert out["status"] == "ok" and len(sent) == 1
+    msg, host, port = sent[0][0], sent[0][1], sent[0][2]
+    assert (host, port) == ("smtp.gmail.com", 465) and msg["To"] == "bot@example.com"
+    assert msg["Subject"] == "MQT daily report 2026-12-15: book $99,531 (today -0.02%), 7 orders"
+    assert email_report.run(ctx, sender=lambda *a: sent.append(a))["reason"] == "already sent" and len(sent) == 1
+    sat = _ctx(db, "2026-12-19 16:00")
+    assert email_report.run(sat, sender=lambda *a: sent.append(a))["reason"] == "no session today"
+    h = md_to_html("## TL;DR\n- **a** *b*\n  - c\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n_note_ <i>")
+    assert "<b>a</b> <i>b</i>" in h and h.count("<ul") == 2 and "<td" in h and "---" not in h
+    assert "<i>note</i>" in h and "&lt;i&gt;" in h

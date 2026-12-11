@@ -70,6 +70,7 @@ class Secrets:
     supabase_url: str
     supabase_service_key: str
     fred_api_key: str
+    smtp_password: str = ""  # Gmail app password for the nightly report email (D-041)
 
     @classmethod
     def from_env(cls) -> Secrets:
@@ -81,11 +82,12 @@ class Secrets:
             supabase_url=os.environ.get("SUPABASE_URL", "").rstrip("/"),
             supabase_service_key=os.environ.get("SUPABASE_SERVICE_KEY", ""),
             fred_api_key=os.environ.get("FRED_API_KEY", ""),
+            smtp_password=os.environ.get("SMTP_PASSWORD", ""),
         )
 
     def secret_values(self) -> list[str]:
         """Values that must never appear in logs (used by the log redactor)."""
-        vals = [self.alpaca_key, self.alpaca_secret, self.supabase_service_key, self.fred_api_key]
+        vals = [self.alpaca_key, self.alpaca_secret, self.supabase_service_key, self.fred_api_key, self.smtp_password]
         return [v for v in vals if v and len(v) >= 8]
 
     @property

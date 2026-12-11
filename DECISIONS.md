@@ -269,3 +269,11 @@ Format: **D-NNN (date): decision.** Reason.
   - *Written twice:* by the post-close trade run (~16:07 ET, both markets closed), so a report exists
     even if research fails, and again by research (~17:13 ET), which adds research results and stage
     changes. Same row (`daily_reports.date`), upserted.
+- **D-041 (2026-12-11): The daily report is emailed every trading night.** Kai asked for it.
+  `jobs.email_report` runs as the last research.yml step, even if research failed, at about 5:15 pm ET.
+  It sends that day's `daily_reports` row as HTML (a small converter for our own template) plus the
+  plain markdown, through Gmail SMTP (smtp.gmail.com:465, SSL) with an app password. Credentials and the
+  recipient live only in GitHub secrets (`SMTP_USER`, `SMTP_PASSWORD`, `REPORT_EMAIL_TO`), never in the
+  public repository. It sends once per day (`settings.report_emailed_date`), skips days with no NYSE or
+  TSX session, and logs and skips if the secrets are missing. A failed send never fails the workflow.
+  No LLM: the email is the same template as the RPT panel.

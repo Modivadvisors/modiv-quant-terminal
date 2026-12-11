@@ -81,6 +81,13 @@ jobs:
           if [ "$SCHEDULE" = "13 15 * * 6" ] || [ "$DEEP" = "true" ]; then ARGS+=(--deep); fi
           if [[ "$BUDGET" =~ ^[0-9]+$ ]]; then ARGS+=(--budget "$BUDGET"); fi
           .venv/bin/python -m jobs.research_run "${ARGS[@]}"
+      - name: Email the daily report
+        if: always()
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          REPORT_EMAIL_TO: ${{ secrets.REPORT_EMAIL_TO }}
+        run: .venv/bin/python -m jobs.email_report || true
       - name: Save market-data cache
         if: always()
         uses: actions/cache/save@v4
