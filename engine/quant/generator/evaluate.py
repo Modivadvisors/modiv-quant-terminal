@@ -6,7 +6,8 @@ A candidate passes only if, on **out-of-sample** data (``validation.oos_start`` 
 * Deflated Sharpe Ratio > ``min_dsr`` (N = every trial ever run, V = variance of the trials' OOS Sharpes)
 * PBO (CSCV, S = ``pbo_blocks``) < ``max_pbo`` for the candidate's family (all trials if the family has < 5)
 * max drawdown < ``max_drawdown``
-* at least ``min_oos_trades`` OOS round trips
+* at least ``min_oos_trades`` OOS trading decisions: round trips plus resize days (no entry/exit that
+  day) that move at least ``validation.rebalance_min_turnover`` of the book (D-039)
 * still profitable with costs × ``stress_multiplier`` (otherwise it is flagged FRAGILE)
 * |correlation| with every live strategy < ``max_corr_with_live``
 
@@ -51,6 +52,23 @@ def oos(r: pd.Series, start: str) -> pd.Series:
     return r.loc[pd.Timestamp(start):].dropna() if r is not None and len(r) else pd.Series(dtype=float)
 
 
+def count_rebalances(turnover: pd.Series | None, trades: pd.DataFrame | None, start: str, min_turnover: float) -> int:
+    """OOS resize decisions: days whose total weight change is at least ``min_turnover`` of the book and
+    on which no round trip opens or closes (those are already counted as trades). A strategy that is
+    always invested and only resizes (vol targeting, risk parity) decides this way, and a round-trip
+    count alone would score it 0 (D-039)."""
+    t = oos(turnover, start) if turnover is not None else pd.Series(dtype=float)
+    if not len(t):
+        return 0
+    days = t.index[t >= min_turnover]
+    if trades is not None and len(trades):
+        ev = pd.DatetimeIndex(pd.to_datetime(pd.concat([trades["entry"], trades["exit"]]).dropna()))
+        if ev.tz is not None:
+            ev = ev.tz_localize(None)
+        days = days[~pd.DatetimeIndex(days).normalize().isin(ev.normalize())]
+    return int(len(days))
+
+
 def evaluate(cands: list[Candidate], trial_oos_sharpes: list[float], family_returns: dict[str, pd.DataFrame],
              all_trial_returns: pd.DataFrame, n_trials: int, cfg: dict, windows: list[Window],
              live_returns: dict[str, pd.Series] | None = None) -> list[Candidate]:
@@ -76,8 +94,10 @@ def evaluate(cands: list[Candidate], trial_oos_sharpes: list[float], family_retu
         r = oos(c.returns, start)
         rs = oos(c.stressed, start)
         tr = c.trades
-        n_tr = int((pd.to_datetime(tr["entry"]).dt.tz_localize(None) >= pd.Timestamp(start)).sum()) \
+        n_rt = int((pd.to_datetime(tr["entry"]).dt.tz_localize(None) >= pd.Timestamp(start)).sum()) \
             if tr is not None and len(tr) else 0
+        n_rb = count_rebalances(c.turnover, tr, start, v.get("rebalance_min_turnover", 0.02))
+        n_tr = n_rt + n_rb
         m = summary(r, None, oos(c.turnover, start) if c.turnover is not None else None)
         sk, ku = skew_kurt(r)
         dsr = deflated_sharpe(m["sharpe"], len(r), max(n_trials, 1), var_sr, sk, ku)
@@ -116,7 +136,7 @@ def evaluate(cands: list[Candidate], trial_oos_sharpes: list[float], family_retu
         segs = oos_segments(r, windows)
         c.result = {
             **{f"oos_{k}": val for k, val in m.items()},
-            "oos_trades": n_tr, "dsr": dsr["dsr"], "sr0_annual": dsr["sr0_annual"], "n_trials": n_trials,
+            "oos_trades": n_tr, "oos_round_trips": n_rt, "oos_rebalances": n_rb, "dsr": dsr["dsr"], "sr0_annual": dsr["sr0_annual"], "n_trials": n_trials,
             **pb, "stress_total_return": stress_total, "stress_sharpe": sharpe(rs), "fragile": fragile,
             "max_corr_live": max_corr, "corr_live": corr_live, "years": years,
             "covers_2020": "2020" in years, "covers_2022": "2022" in years,

@@ -99,3 +99,20 @@ def test_purge_and_embargo():
     assert not mask[20:26].any()           # test window itself
     assert not mask[26:29].any()           # embargo after the test window
     assert mask[-1]
+
+
+def test_rebalance_decisions_count_for_always_invested_strategies():
+    """D-039: a strategy that never exits but resizes weekly is not scored as 0 trades, and entry/exit
+    days of real round trips are not counted twice."""
+    from quant.generator.evaluate import count_rebalances
+    idx = pd.bdate_range("2017-12-01", periods=200)
+    turn = pd.Series(0.0, index=idx)
+    turn.iloc[::5] = 0.05          # weekly resize of 5% of the book
+    turn.iloc[1] = 0.01            # below the 2% threshold: not a decision
+    start = "2018-01-01"
+    n_oos_resizes = int((turn.loc[start:] >= 0.02).sum())
+    assert count_rebalances(turn, None, start, 0.02) == n_oos_resizes > 30
+    entry_day = turn.loc[start:].index[turn.loc[start:] >= 0.02][0]
+    trades = pd.DataFrame({"entry": [entry_day], "exit": [pd.NaT]})
+    assert count_rebalances(turn, trades, start, 0.02) == n_oos_resizes - 1
+    assert count_rebalances(None, None, start, 0.02) == 0

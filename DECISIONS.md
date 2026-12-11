@@ -246,3 +246,11 @@ Format: **D-NNN (date): decision.** Reason.
     only trade-run compute, and the gates to capital are unchanged: the screen to get a seat, forward
     sessions, probation at quarter weight, and the risk officer. With many more strategies tested, the
     trial count rises, so DSR gets stricter automatically. Trials are counted, rejected ones included.
+- **D-039 (2026-12-11): A resize counts as a trading decision.** The minimum-trades rule (screen 30,
+  strict 40 OOS trades) counted only round trips (flat → held → flat). Strategies that stay invested
+  and only resize (vol targeting, the inverse-vol baseline) scored 0 and could never pass. The rule's
+  purpose is enough independent decisions to judge, so the count is now round trips plus resize days:
+  OOS days with no entry or exit whose total weight change is at least `validation.rebalance_min_turnover`
+  (2% of the book). Entry and exit days are not double counted, so ordinary strategies score as before.
+  Stored as `oos_round_trips` and `oos_rebalances`; `oos_trades` is their sum. Walk-forward clones carry
+  no turnover series, so they still count round trips only.
