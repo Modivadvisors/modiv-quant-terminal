@@ -129,6 +129,23 @@ restricted to alpaca.markets domains (2026-12-10):
   snapshot. Observed delays: CME futures ~10 min, CBOE indices (^VIX, ^TNX, ^RUT) ~15 min; TSX `.TO`
   near real time.
 
+## Workflow dispatcher (checked 2026-12-11)
+- Supabase docs (connector): `net.http_post(url, body jsonb, params jsonb, headers jsonb,
+  timeout_milliseconds int default 2000) returns bigint`. It is async: the request goes out after commit,
+  and responses are kept 6 h in `net._http_response`. pg_net supports only POST with a JSON body, which is
+  enough here. `pg_cron` `cron.schedule(name, cron, sql)` runs in UTC, and the same name replaces the job.
+  The "Scheduling Edge Functions" guide recommends Vault (`vault.create_secret(secret, name)`, read
+  through `vault.decrypted_secrets`) for the bearer token.
+- GitHub docs source (github/docs, `src/github-apps/data/fpt-2022-11-28/fine-grained-pat-permissions.json`):
+  `POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches` needs the fine-grained PAT
+  permission **actions: write**. Body: `ref` plus optional `inputs`. Headers: `Accept:
+  application/vnd.github+json` and `X-GitHub-Api-Version: 2022-11-28`. The status code isn't in that file. `gh api` dispatches return an empty body, so the dispatcher treats any 2xx as accepted.
+- GitHub PAT docs (`managing-your-personal-access-tokens.md`): fine-grained tokens can be non-expiring
+  ("Infinite lifetimes are allowed"). The creation form can be pre-filled with
+  `/settings/personal-access-tokens/new?name=…&description=…&expires_in=none&actions=write`.
+  Repository selection is not a URL parameter, so the repo is picked by hand.
+- Observed: GitHub `schedule:` fired 1 of ~45 slots in 18 h after re-enabling (D-037).
+
 ## Verdict sources: real-world readiness (checked 2026-12-10, web search)
 
 These back §5 of the final verdict (`engine/quant/reports/final.py`, `SOURCES`). They describe the

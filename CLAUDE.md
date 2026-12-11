@@ -105,12 +105,12 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - `trade.yml` cron `7,22,37,52 13-21 * * 1-5`, exits fast when NYSE and TSX are both closed, 10-min timeout.
 - `research.yml` 22:13 UTC Mon–Fri plus Sat 15:13 UTC (deep run), 120-min timeout.
 - `lab.yml` at :43 every 3 h (01–19 UTC), 75-min timeout, sharing research's concurrency group.
-- **Schedule actor:** GitHub runs a cron only for an actor with write access. Commits pushed from a
-  Claude session are authored by the `claude` account, so a cron change made here orphans the schedule
-  (no runs on Dec 10). Fix: disable, then enable, the workflow. From a session that is
-  `gh api -X PUT repos/Modivadvisors/modiv-quant-terminal/actions/workflows/<file>/disable`, then `.../enable`
-  (the session's gh token acts as Kai), or Kai clicks it in the Actions tab. Do this after every
-  `cron:` edit (D-036).
+- **Who starts runs (D-037):** GitHub's `schedule:` proved unreliable here (1 run in 18 h, even after
+  the actor fix of D-036). Supabase `pg_cron` + `pg_net` call the workflow-dispatch API on the same UTC
+  times (`supabase/migrations/20261211000001_dispatcher.sql`, jobs `mqt-*`), using a fine-grained PAT in
+  Vault (`github_dispatch_token`). Check with `select * from ops.dispatch_status limit 20`. To change a
+  time, re-run `cron.schedule('<job>', '<cron>', ...)` and edit the migration to match. If a `cron:`
+  line is ever edited in a workflow, disable and re-enable that workflow afterwards (D-036).
 - `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
 - All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
   minutes logged to the DB. Public repo: standard runners are free and no budget applies (keep a

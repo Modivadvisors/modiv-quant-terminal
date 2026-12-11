@@ -204,3 +204,18 @@ Format: **D-NNN (date): decision.** Reason.
   session (the Actions permissions read path is blocked by the proxy; these two are not). Done 21:2x UTC
   for trade, lab and research. A manual `trade` dispatch then succeeded with actor Modivadvisors in 53 s and
   wrote its heartbeat.
+- **D-037 (2026-12-11): Postgres starts the workflows; GitHub's `schedule:` is not trusted.** D-036
+  did not fix it. After a second disable/enable at 23:50 UTC, exactly one scheduled run fired in the next
+  18 h (`lab`, 17:07 UTC, 24 min late). No `trade` slot fired on the first trading day, and no
+  `research` run fired. GitHub only promises "may be delayed during periods of high loads", and gives
+  no fix. So the start signal moves to Supabase: `pg_cron` fires on time and `pg_net` calls GitHub's
+  "create a workflow dispatch event" API. `ops.dispatch_workflow()` is in
+  `supabase/migrations/20261211000001_dispatcher.sql`, and the jobs mirror the workflow crons (UTC).
+  The Saturday research job passes `deep: true`, because dispatched runs have no `github.event.schedule`.
+  The token is a fine-grained PAT that Kai creates: this repo only, Actions write. It is stored in
+  Supabase Vault as `github_dispatch_token`, never in git. Without it the dispatcher records `no_token`
+  and starts nothing. Check results with `select * from ops.dispatch_status limit 20` (2xx = accepted).
+  The engine still decides whether a market is open, and order IDs are slot-based, so a duplicate start
+  is harmless. After the token is confirmed, the `schedule:` blocks come out of the workflow files, so
+  GitHub has one start signal and runs aren't doubled. For Dec 11 (before the token), the session started
+  `trade` by hand at each slot from 18:19 UTC. The 18:19 run booked the Day 0 transfer and sent 7 orders.
