@@ -10,7 +10,7 @@
 -- open, so a dispatch on a holiday or out of the test window exits within seconds.
 
 create extension if not exists pg_cron;
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;  -- functions live in schema net either way
 
 create schema if not exists ops;
 revoke all on schema ops from public, anon, authenticated;
