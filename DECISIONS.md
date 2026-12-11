@@ -222,3 +222,27 @@ Format: **D-NNN (date): decision.** Reason.
   *Update 18:40 UTC:* Kai's token is in Vault. A test dispatch returned 204, and the `trade` run started
   within a second (actor Modivadvisors). The session loop is stopped. The `schedule:` blocks are removed
   from trade, research and lab, so pg_cron is the only start signal.
+- **D-038 (2026-12-11): Many more strategies, and room to forward-test them (Kai: "try way more
+  strategies, like correlation trading, test everything").**
+  - *Pairs:* 41 economically linked, same-currency pairs instead of 10, in six themed baskets. US staples:
+    KO/PEP, PG/CL, MO/PM, HSY/MDLZ, WMT/COST. US financials: JPM/BAC, V/MA, GS/MS, WFC/C, CME/ICE. US
+    industrials and energy: XOM/CVX, COP/EOG, UNP/CSX, UPS/FDX, CAT/DE, LMT/NOC, ADP/PAYX. Other US:
+    HD/LOW, MCD/YUM, T/VZ, DUK/SO, MRK/ABBV, ABT/MDT. Canada: 11 bank, energy, rail, lifeco, telecom,
+    utility and gold pairs. ETFs: GLD/SLV, IEF/TLT, LQD/HYG, XLU/XLRE, XLE/USO, EFA/EEM, XLB/XLI.
+  - *Pair strategies:* every pair is its own strategy (`pair`, long-the-laggard), so each relationship
+    earns its own record. Each basket is a strategy too (`pairs`), and the original 10-pair `pairs`
+    strategy keeps its id.
+  - *Long/short:* the long/short versions (`pair_ls`, `pairs_ls`) run in shadow only. Long-only remains
+    the rule for capital.
+  - *Universe:* 32 US large caps were added for the new pair legs (147 instruments). Existing families
+    on `us_stock` (RSI-2, Bollinger, reversal, low-vol, ML ranker) now see those names too. Their ids are
+    unchanged and nightly research re-scores them.
+  - *New families* (each has a hypothesis, textbook defaults and an Optuna space):
+    - `sector_rel`: stock vs its sector ETF, with a rolling-beta residual z-score; buy stretched laggards.
+    - `dual_momentum`: Antonacci; the best of SPY/EFA(/EEM) if it beats SHY, else IEF.
+    - `vol_target`: SPY/QQQ/XIU scaled to a target volatility (Moreira-Muir).
+    - `high52`: the stocks closest to their 52-week high (George-Hwang).
+  - *Shadow capacity:* raised from 20 seats (3 per family) to 150 (10 per family). Shadow costs no money,
+    only trade-run compute, and the gates to capital are unchanged: the screen to get a seat, forward
+    sessions, probation at quarter weight, and the risk officer. With many more strategies tested, the
+    trial count rises, so DSR gets stricter automatically. Trials are counted, rejected ones included.

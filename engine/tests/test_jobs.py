@@ -221,7 +221,7 @@ def test_research_run_stores_and_reviews(panel, monkeypatch):
     with_eq = {r["strategy_id"] for r in db.select("backtest_equity")}
     seated = {k for k, v in status.items() if v in ("live", "probation", "shadow")}
     assert seated and seated <= with_eq
-    assert len(db.select("instruments")) == 115 and db.select("macro_series")
+    assert len(db.select("instruments")) == 147 and db.select("macro_series")
     rpt = db.select("daily_reports")
     assert rpt and "DAILY REPORT" in rpt[0]["markdown"] and "Trials counted" in rpt[0]["markdown"]
     # the strategies research stored can be traded by the next trade run

@@ -135,8 +135,8 @@ pipeline:
     max_pbo: 0.5
     min_oos_trades: 30
     require_profit_2x_costs: true
-  max_shadow: 20                # shadow seats (each is simulated every trade run)
-  max_shadow_per_family: 3      # diversity: at most this many seats per family / generator group
+  max_shadow: 150               # shadow seats (each is simulated every trade run); raised from 20 (D-038)
+  max_shadow_per_family: 10     # diversity: at most this many seats per family / generator group (was 3, D-038)
   shadow_min_sessions: 10       # forward sessions before a screened strategy can go to probation
   strict_shadow_min_sessions: 2 # ... or before a strategy that passed the strict validation bar can
   shadow_max_sessions: 40       # not promoted by then: retired, seat freed

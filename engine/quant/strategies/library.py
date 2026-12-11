@@ -37,6 +37,21 @@ CA_EXPORTERS = ["CNQ.TO", "SU.TO", "CVE.TO", "IMO.TO", "NTR.TO", "CP.TO", "CNR.T
 GOLD = ["XGD.TO", "AEM.TO", "WPM.TO"]
 PAIRS = [("RY.TO", "TD.TO"), ("BMO.TO", "BNS.TO"), ("CNQ.TO", "SU.TO"), ("CP.TO", "CNR.TO"),
          ("XOM", "CVX"), ("KO", "PEP"), ("V", "MA"), ("JPM", "BAC"), ("HD", "WMT"), ("MRK", "ABBV")]
+# Themed pair baskets (D-038). Every pair is two close economic substitutes in the same currency:
+# same products, customers or rate exposure, so a widening price gap is more likely noise than news.
+PAIR_BASKETS: dict[str, list[tuple[str, str]]] = {
+    "us_staples": [("KO", "PEP"), ("PG", "CL"), ("MO", "PM"), ("HSY", "MDLZ"), ("WMT", "COST")],
+    "us_financials": [("JPM", "BAC"), ("V", "MA"), ("GS", "MS"), ("WFC", "C"), ("CME", "ICE")],
+    "us_industrial_energy": [("XOM", "CVX"), ("COP", "EOG"), ("UNP", "CSX"), ("UPS", "FDX"), ("CAT", "DE"),
+                             ("LMT", "NOC"), ("ADP", "PAYX")],
+    "us_consumer_other": [("HD", "LOW"), ("MCD", "YUM"), ("T", "VZ"), ("DUK", "SO"), ("MRK", "ABBV"), ("ABT", "MDT")],
+    "ca": [("RY.TO", "TD.TO"), ("BMO.TO", "BNS.TO"), ("CM.TO", "NA.TO"), ("CNQ.TO", "SU.TO"), ("CVE.TO", "IMO.TO"),
+           ("ENB.TO", "TRP.TO"), ("CP.TO", "CNR.TO"), ("MFC.TO", "SLF.TO"), ("T.TO", "BCE.TO"), ("FTS.TO", "EMA.TO"),
+           ("AEM.TO", "WPM.TO")],
+    "etf": [("GLD", "SLV"), ("IEF", "TLT"), ("LQD", "HYG"), ("XLU", "XLRE"), ("XLE", "USO"), ("EFA", "EEM"),
+            ("XLB", "XLI")],
+}
+ALL_PAIRS: list[tuple[str, str]] = [pr for b in PAIR_BASKETS.values() for pr in b]
 RISKPARITY = ["SPY", "IEF", "GLD", "EFA", "XIU.TO", "ZAG.TO", "TLT"]
 
 
@@ -213,12 +228,23 @@ def _pair_signals(md: MarketData, a: str, b: str, p: dict) -> tuple[pd.Series, p
     return z, beta, gate
 
 
+def _pair_list(p: dict) -> list[tuple[str, str]]:
+    if p.get("pair"):
+        a, _, b = p["pair"].partition("/")
+        return [(a, b)]
+    if p.get("basket"):
+        return PAIR_BASKETS[p["basket"]]
+    return PAIRS
+
+
 def make_pairs(p, universe):
     long_short = p.get("long_short", False)
+    wanted = _pair_list(p)
 
     def fn(md, st, s):
         w = pd.DataFrame(0.0, index=md.dates, columns=md.symbols)
-        pairs = [(a, b) for a, b in PAIRS if a in md.px("close") and b in md.px("close") and a in s.symbols(md) and b in s.symbols(md)]
+        syms = set(s.symbols(md))
+        pairs = [(a, b) for a, b in wanted if a in md.px("close") and b in md.px("close") and a in syms and b in syms]
         if not pairs:
             return w
         slot = 1.0 / len(pairs)
@@ -238,11 +264,20 @@ def make_pairs(p, universe):
                 w[b] += slot * long_b.astype(float)
         return w
     tag = "L/S" if long_short else "long laggard"
-    return Strategy("pairs_ls" if long_short else "pairs", f"Pairs {tag} z{p['entry_z']}", p, universe, fn,
-                    hypothesis=(f"For same-sector, same-currency pairs that test as cointegrated (Engle-Granger p<{p['max_p']} on the "
-                                f"last year), buy the laggard when the spread is {p['entry_z']}σ stretched and exit as it closes back "
-                                "toward the mean. Rationale: close economic substitutes (RY/TD, KO/PEP) share fundamentals, so "
-                                "relative-price gaps tend to close." + (" Long/short version: shadow only." if long_short else "")),
+    if p.get("pair"):
+        family, label = ("pair_ls" if long_short else "pair"), f"Pair {p['pair']} {tag} z{p['entry_z']}"
+        what = f"{p['pair'].replace('/', ' and ')}, close economic substitutes,"
+    else:
+        family = "pairs_ls" if long_short else "pairs"
+        label = f"Pairs {p.get('basket', 'core')} {tag} z{p['entry_z']}"
+        what = (f"the pairs in the '{p.get('basket', 'core')}' basket ("
+                + ", ".join(f"{a}/{b}" for a, b in wanted[:4]) + (", ..." if len(wanted) > 4 else "") + ")")
+    return Strategy(family, label, p, universe, fn,
+                    hypothesis=(f"When {what} test as cointegrated (Engle-Granger p<{p['max_p']} on the last year, re-tested "
+                                f"monthly), buy the laggard once the spread is {p['entry_z']}σ stretched and exit as it closes back "
+                                f"to {p['exit_z']}σ or after {p['max_hold']} days. Rationale: substitutes share demand, costs and "
+                                "rate exposure, so a relative-price gap is more often flow or noise than news, and it tends to close."
+                                + (" Long/short version: shadow only (no shorting with capital)." if long_short else "")),
                     exit_rules={"exit_z": p["exit_z"], "time_stop": p["max_hold"]}, expected_hold_days=10,
                     shadow_only=long_short, single_stock_short_horizon=True)
 
@@ -368,6 +403,110 @@ def make_gold_miners(p, universe):
                     exit_rules={"condition": "gold trend / yield filter fails"}, expected_hold_days=30)
 
 
+# ---- 10b. Added families (D-038) --------------------------------------------------------------
+SECTOR_ETF = {
+    "US": {"Information Technology": "XLK", "Financials": "XLF", "Energy": "XLE", "Health Care": "XLV",
+           "Consumer Discretionary": "XLY", "Consumer Staples": "XLP", "Industrials": "XLI",
+           "Communication Services": "XLC", "Materials": "XLB", "Utilities": "XLU", "Real Estate": "XLRE"},
+    "CA": {"Financials": "XFN.TO", "Energy": "XEG.TO", "Real Estate": "XRE.TO"},
+}
+CA_BROAD = "XIU.TO"
+
+
+def _sector_etf(md: MarketData, sym: str) -> str | None:
+    mkt, sec = md.meta.at[sym, "market"], md.meta.at[sym, "sector"]
+    etf = SECTOR_ETF.get(mkt, {}).get(sec) or (CA_BROAD if mkt == "CA" else "SPY")
+    return etf if etf in md.close.columns else None
+
+
+def make_sector_rel(p, universe):
+    """Stock vs its sector ETF: buy names whose idiosyncratic (sector-hedged) move is stretched down."""
+    def fn(md, st, s):
+        cols = s.symbols(md)
+        rets = md.px("close").pct_change(fill_method=None)
+        k = p["lookback"]
+        z = pd.DataFrame(np.nan, index=md.dates, columns=cols)
+        for c in cols:
+            etf = _sector_etf(md, c)
+            if etf is None or etf == c:
+                continue
+            beta = rets[c].rolling(252, min_periods=126).cov(rets[etf]) / rets[etf].rolling(252, min_periods=126).var()
+            resid = rets[c] - beta * rets[etf]
+            rk = resid.rolling(k, min_periods=k).sum()
+            z[c] = rk / (resid.rolling(252, min_periods=126).std() * np.sqrt(k))
+        held = hold_from_rules(md, cols, z < -p["entry_z"], z > -p["exit_z"], time_stop=p["max_hold"])
+        return size_positions(held, md, "equal", p["max_pos"], score=-z)
+    return Strategy("sector_rel", f"Sector-relative reversion {p['lookback']}d z<-{p['entry_z']}", p, universe, fn,
+                    hypothesis=(f"Hedge each stock against its sector ETF (rolling 1-year beta) and buy it when its {p['lookback']}-day "
+                                f"sector-relative return is {p['entry_z']}σ below normal; exit back near {p['exit_z']}σ or after "
+                                f"{p['max_hold']} days. Rationale: a stock that lags its own sector without company news has usually "
+                                "been hit by flow (fund selling, index trades); the sector link pulls it back (residual reversal, "
+                                "Blitz et al. 2013)."),
+                    exit_rules={"exit_z": p["exit_z"], "time_stop": p["max_hold"]}, expected_hold_days=8,
+                    single_stock_short_horizon=True)
+
+
+def make_dual_mom(p, universe):
+    """Antonacci dual momentum: best risky asset by relative momentum, if it beats cash; else bonds."""
+    def fn(md, st, s):
+        cols = s.symbols(md)
+        risky = [c for c in p["risky"] if c in cols]
+        safe, cash = p["safe"], p["cash"]
+        w = pd.DataFrame(0.0, index=md.dates, columns=cols)
+        if not risky or safe not in cols or cash not in cols:
+            return w
+        m = F.ret_n(md, p["lookback"])
+        best_ret = m[risky].max(axis=1)
+        best = m[risky].fillna(-np.inf).idxmax(axis=1).where(best_ret.notna())
+        go = (best_ret > m[cash]) & best_ret.notna()
+        for c in risky:
+            w[c] = ((best == c) & go).astype(float)
+        w[safe] = ((~go) & m[safe].notna()).astype(float)
+        return hold_between_rebalances(w, rebalance_mask(md.dates, "monthly"))
+    return Strategy("dual_momentum", f"Dual momentum {'/'.join(p['risky'])} {p['lookback']}d", p, universe, fn,
+                    hypothesis=(f"Monthly, hold whichever of {', '.join(p['risky'])} has the best {p['lookback']}-day return, but "
+                                f"only if it beats cash ({p['cash']}); otherwise hold bonds ({p['safe']}). Rationale: relative "
+                                "momentum picks the strongest market and absolute momentum steps aside in bear markets, which cut "
+                                "drawdowns historically (Antonacci 2014)."),
+                    exit_rules={"rebalance": "monthly"}, expected_hold_days=63)
+
+
+def make_vol_target(p, universe):
+    """Volatility-managed exposure: scale a single index to a target volatility."""
+    def fn(md, st, s):
+        cols = s.symbols(md)
+        w = pd.DataFrame(0.0, index=md.dates, columns=cols)
+        if not cols:
+            return w
+        c = cols[0]
+        rv = F.realized_vol(md, p["lookback"])[c]
+        w[c] = (p["target"] / rv).clip(upper=1.0).fillna(0.0)
+        return hold_between_rebalances(w, rebalance_mask(md.dates, "weekly"))
+    return Strategy("vol_target", f"Vol target {int(p['target'] * 100)}% on {universe[0]}", p, universe, fn,
+                    hypothesis=(f"Hold {universe[0]} at a weight of {int(p['target'] * 100)}% ÷ its {p['lookback']}-day realized "
+                                "volatility (never above 100%), reset weekly. Rationale: volatility clusters but expected returns "
+                                "don't rise as fast, so cutting exposure when vol is high improves risk-adjusted returns "
+                                "(Moreira-Muir 2017, volatility-managed portfolios)."),
+                    exit_rules={"rebalance": "weekly"}, expected_hold_days=20)
+
+
+def make_high52(p, universe):
+    """52-week-high momentum: hold stocks trading closest to their 1-year high."""
+    def fn(md, st, s):
+        cols = s.symbols(md)
+        ratio = md.px("close")[cols] / md.px("close")[cols].rolling(252, min_periods=200).max()
+        rank = ratio.rank(axis=1, ascending=False)
+        held = (rank <= p["n"]) & (ratio >= p["min_ratio"])
+        w = size_positions(held, md, "equal", p["n"], score=ratio)
+        return hold_between_rebalances(w, rebalance_mask(md.dates, "monthly"))
+    return Strategy("high52", f"52-week-high top {p['n']}", p, universe, fn,
+                    hypothesis=(f"Monthly, hold the {p['n']} stocks closest to their 52-week high (at least "
+                                f"{int(p['min_ratio'] * 100)}% of it). Rationale: investors anchor on the 52-week high and are slow "
+                                "to push prices through it, so stocks near their highs keep drifting up as good news gets priced "
+                                "in (George-Hwang 2004)."),
+                    exit_rules={"rebalance": "monthly"}, expected_hold_days=21)
+
+
 # ---- 11. Inverse-vol baseline -----------------------------------------------------------------
 def make_invvol(p, universe):
     def fn(md, st, s):
@@ -379,6 +518,10 @@ def make_invvol(p, universe):
                     hypothesis=("Benchmark-style baseline: hold a diversified US/Canada stock, bond and gold mix weighted by inverse "
                                 "volatility, rebalanced monthly. Every active strategy has to beat this to justify its turnover."),
                     exit_rules={"rebalance": "monthly"}, expected_hold_days=63)
+
+
+def _basket_universe(b: str) -> list[str]:
+    return sorted({x for pr in PAIR_BASKETS[b] for x in pr})
 
 
 FAMILIES: dict[str, Family] = {
@@ -406,11 +549,22 @@ FAMILIES: dict[str, Family] = {
     "reversal_5d": Family("reversal_5d", make_reversal, [({"quantile": 0.2, "max_pos": 8}, ["us_stock"])],
                           {"quantile": [0.1, 0.2, 0.3], "max_pos": [5, 8, 10]}),
     "pairs": Family("pairs", make_pairs,
-                    [({"entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.05}, ["us_stock", "ca_stock"])],
+                    [({"entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.05}, ["us_stock", "ca_stock"])]
+                    + [({"basket": b, "entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.10}, _basket_universe(b))
+                       for b in PAIR_BASKETS],
                     {"entry_z": [1.5, 2.0, 2.5], "exit_z": [0.0, 0.5], "max_hold": [10, 20], "max_p": [0.05, 0.10]}),
     "pairs_ls": Family("pairs_ls", make_pairs,
-                       [({"entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.05, "long_short": True}, ["us_stock", "ca_stock"])],
+                       [({"entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.05, "long_short": True}, ["us_stock", "ca_stock"])]
+                       + [({"basket": b, "entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.10, "long_short": True},
+                           _basket_universe(b)) for b in PAIR_BASKETS],
                        {}, shadow_only=True),
+    # one strategy per pair, so each relationship (KO/PEP, HD/LOW, ...) earns its own record
+    "pair": Family("pair", make_pairs,
+                   [({"pair": f"{a}/{b}", "entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.10}, [a, b])
+                    for a, b in ALL_PAIRS], {}),
+    "pair_ls": Family("pair_ls", make_pairs,
+                      [({"pair": f"{a}/{b}", "entry_z": 2.0, "exit_z": 0.5, "max_hold": 20, "max_p": 0.10, "long_short": True},
+                        [a, b]) for a, b in ALL_PAIRS], {}, shadow_only=True),
     "overnight": Family("overnight", make_overnight,
                         [({"regime_filter": False}, ["SPY", "QQQ"]), ({"regime_filter": True}, ["SPY", "QQQ"]),
                          ({"regime_filter": False}, ["XIU.TO"])], {}),
@@ -425,6 +579,26 @@ FAMILIES: dict[str, Family] = {
     "ca_cad_regime": Family("ca_cad_regime", make_cad_regime, [({"n": 50}, CA_EXPORTERS + ["XIU.TO"])], {"n": [20, 50, 100]}),
     "ca_gold_miners": Family("ca_gold_miners", make_gold_miners, [({"n": 50, "real_yield_filter": True}, GOLD)],
                              {"n": [20, 50, 100], "real_yield_filter": [True, False]}),
+    "sector_rel": Family("sector_rel", make_sector_rel,
+                         [({"lookback": 5, "entry_z": 2.0, "exit_z": 0.5, "max_hold": 10, "max_pos": 8}, ["us_stock"]),
+                          ({"lookback": 5, "entry_z": 2.0, "exit_z": 0.5, "max_hold": 10, "max_pos": 6}, ["ca_stock"]),
+                          ({"lookback": 10, "entry_z": 2.0, "exit_z": 0.5, "max_hold": 15, "max_pos": 8}, ["us_stock"])],
+                         {"lookback": [3, 5, 10, 20], "entry_z": [1.5, 2.0, 2.5], "exit_z": [0.0, 0.5],
+                          "max_hold": [5, 10, 15], "max_pos": [5, 8, 10]}),
+    "dual_momentum": Family("dual_momentum", make_dual_mom,
+                            [({"risky": ["SPY", "EFA"], "safe": "IEF", "cash": "SHY", "lookback": 252}, ["SPY", "EFA", "IEF", "SHY"]),
+                             ({"risky": ["SPY", "EFA", "EEM"], "safe": "IEF", "cash": "SHY", "lookback": 252},
+                              ["SPY", "EFA", "EEM", "IEF", "SHY"]),
+                             ({"risky": ["SPY", "QQQ", "IWM"], "safe": "TLT", "cash": "SHY", "lookback": 126},
+                              ["SPY", "QQQ", "IWM", "TLT", "SHY"])],
+                            {"lookback": [63, 126, 189, 252]}),
+    "vol_target": Family("vol_target", make_vol_target,
+                         [({"target": 0.12, "lookback": 20}, ["SPY"]), ({"target": 0.15, "lookback": 20}, ["QQQ"]),
+                          ({"target": 0.10, "lookback": 20}, ["XIU.TO"])],
+                         {"target": [0.08, 0.10, 0.12, 0.15], "lookback": [10, 20, 63]}),
+    "high52": Family("high52", make_high52,
+                     [({"n": 10, "min_ratio": 0.9}, ["us_stock"]), ({"n": 6, "min_ratio": 0.9}, ["ca_stock"])],
+                     {"n": [5, 8, 10, 15], "min_ratio": [0.85, 0.9, 0.95]}),
     "inverse_vol": Family("inverse_vol", make_invvol, [({"lookback": 63}, RISKPARITY)], {}),
 }
 

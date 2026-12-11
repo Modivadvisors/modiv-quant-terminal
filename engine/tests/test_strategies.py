@@ -173,7 +173,8 @@ def test_every_base_strategy_runs_is_causal_and_valid(rmd):
     fams = {s.family for s in strategies}
     for need in ("trend_ma", "donchian", "tsmom", "xs_momentum", "rsi2", "ibs", "boll_z", "reversal_5d", "pairs",
                  "pairs_ls", "overnight", "calendar", "low_vol", "ca_energy_wti", "ca_banks_curve", "ca_cad_regime",
-                 "ca_gold_miners", "inverse_vol"):
+                 "ca_gold_miners", "inverse_vol", "pair", "pair_ls", "sector_rel", "dual_momentum", "vol_target",
+                 "high52"):
         assert need in fams
     for s in strategies:
         assert len(s.hypothesis) > 80, s.name
@@ -335,3 +336,66 @@ def test_select_live_respects_k_correlation_and_baseline(cfg_m):
     bl = _cand("baseline", base, base, 0)
     live, notes = select_live(cands, cfg_m, baseline=bl)
     assert live == [bl] and "baseline" in notes[-1]
+
+
+# ---- D-038 additions ------------------------------------------------------------------------------
+def _named_market():
+    """Synthetic market carrying the real tickers the new families look up (sector ETFs, pairs)."""
+    from tests.conftest import make_market
+    syms = ["KO", "PEP", "XLP", "JPM", "BAC", "XLF", "SPY", "EFA", "EEM", "IEF", "SHY", "QQQ", "IWM", "TLT", "XIU.TO", "RY.TO", "TD.TO", "XFN.TO"]
+    md = make_market(n_days=900, symbols=syms, seed=11)
+    sector = {"KO": "Consumer Staples", "PEP": "Consumer Staples", "XLP": "Consumer Staples", "JPM": "Financials",
+              "BAC": "Financials", "XLF": "Financials", "RY.TO": "Financials", "TD.TO": "Financials", "XFN.TO": "Financials"}
+    etfs = {"XLP", "XLF", "SPY", "EFA", "EEM", "IEF", "SHY", "QQQ", "IWM", "TLT", "XIU.TO", "XFN.TO"}
+    for c in syms:
+        md.meta.at[c, "sector"] = sector.get(c, "Broad")
+        ca = c.endswith(".TO")
+        md.meta.at[c, "group"] = ("ca_" if ca else "us_") + ("etf" if c in etfs else "stock")
+        md.meta.at[c, "asset_type"] = "etf" if c in etfs else "stock"
+    # make KO/PEP genuinely cointegrated so the pair can trade
+    noise = np.random.default_rng(3).normal(0, 0.01, len(md.dates))
+    md.close["PEP"] = md.close["KO"] * np.exp(0.05 + noise)
+    return md
+
+
+def test_new_families_run_causal_long_only_and_trade():
+    md = _named_market()
+    built = [FAMILIES["pair"].make({"pair": "KO/PEP", "entry_z": 1.5, "exit_z": 0.5, "max_hold": 20, "max_p": 0.10}, ["KO", "PEP"]),
+             FAMILIES["pairs"].make({"basket": "us_staples", "entry_z": 1.5, "exit_z": 0.5, "max_hold": 20, "max_p": 0.10},
+                                    ["KO", "PEP", "PG", "CL"]),
+             FAMILIES["sector_rel"].make({"lookback": 5, "entry_z": 1.5, "exit_z": 0.5, "max_hold": 10, "max_pos": 4}, ["us_stock", "ca_stock"]),
+             FAMILIES["dual_momentum"].make({"risky": ["SPY", "EFA", "EEM"], "safe": "IEF", "cash": "SHY", "lookback": 126},
+                                            ["SPY", "EFA", "EEM", "IEF", "SHY"]),
+             FAMILIES["vol_target"].make({"target": 0.12, "lookback": 20}, ["SPY"]),
+             FAMILIES["high52"].make({"n": 2, "min_ratio": 0.85}, ["us_stock"])]
+    for s in built:
+        w = s.generate_signals(md)
+        assert len(s.hypothesis) > 80, s.name
+        assert (w >= -1e-12).all().all(), s.name
+        assert (w.sum(axis=1) <= 1 + 1e-9).all(), s.name
+        assert (w.abs().sum(axis=1) > 0).sum() > 20, f"{s.name} never trades"
+        assert set(w.columns[(w.abs() > 0).any()]) <= set(s.symbols(md)), s.name
+        res = check_no_lookahead(lambda m, s=s: s.generate_signals(m), md, n_probes=2, min_history=320)
+        assert res["ok"], f"{s.name}: {res}"
+
+
+def test_pair_family_ids_and_shadow_flags():
+    from quant.strategies.library import ALL_PAIRS, PAIR_BASKETS
+    assert ("KO", "PEP") in ALL_PAIRS and len(ALL_PAIRS) == len(set(ALL_PAIRS)) >= 40
+    singles = [s for s in base_strategies() if s.family in ("pair", "pair_ls")]
+    assert len(singles) == 2 * len(ALL_PAIRS)
+    assert all(s.shadow_only for s in singles if s.family == "pair_ls")
+    assert not any(s.shadow_only for s in singles if s.family == "pair")
+    assert len({s.id for s in singles}) == len(singles)
+    universe = {i["symbol"] for i in load_universe()}
+    missing = {x for pr in ALL_PAIRS for x in pr} - universe
+    assert not missing, f"pair legs not in universe.yaml: {missing}"
+    for b, prs in PAIR_BASKETS.items():  # same currency within every pair
+        assert all(a.endswith(".TO") == c.endswith(".TO") for a, c in prs), b
+
+
+def test_vol_target_scales_down_in_high_vol():
+    md = _named_market()
+    s = FAMILIES["vol_target"].make({"target": 0.10, "lookback": 20}, ["SPY"])
+    w = s.generate_signals(md)["SPY"]
+    assert w.max() <= 1.0 + 1e-12 and w.iloc[300:].min() < 1.0

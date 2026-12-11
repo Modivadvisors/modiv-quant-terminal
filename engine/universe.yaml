@@ -1154,3 +1154,325 @@ instruments:
   market: CA
   group: ca_stock
   interlisted_pair: null
+
+# Added 2026-12-11 for the pairs expansion (D-038): economically linked large caps.
+- symbol: CL
+  yahoo: CL
+  name: Colgate-Palmolive
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MO
+  yahoo: MO
+  name: Altria
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: PM
+  yahoo: PM
+  name: Philip Morris International
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: HSY
+  yahoo: HSY
+  name: Hershey
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MDLZ
+  yahoo: MDLZ
+  name: Mondelez
+  exchange: US
+  currency: USD
+  sector: Consumer Staples
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: GS
+  yahoo: GS
+  name: Goldman Sachs
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MS
+  yahoo: MS
+  name: Morgan Stanley
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: WFC
+  yahoo: WFC
+  name: Wells Fargo
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: C
+  yahoo: C
+  name: Citigroup
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: CME
+  yahoo: CME
+  name: CME Group
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: ICE
+  yahoo: ICE
+  name: Intercontinental Exchange
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: COP
+  yahoo: COP
+  name: ConocoPhillips
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: EOG
+  yahoo: EOG
+  name: EOG Resources
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: UNP
+  yahoo: UNP
+  name: Union Pacific
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: CSX
+  yahoo: CSX
+  name: CSX
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: UPS
+  yahoo: UPS
+  name: United Parcel Service
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: FDX
+  yahoo: FDX
+  name: FedEx
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: CAT
+  yahoo: CAT
+  name: Caterpillar
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: DE
+  yahoo: DE
+  name: Deere
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: LMT
+  yahoo: LMT
+  name: Lockheed Martin
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: NOC
+  yahoo: NOC
+  name: Northrop Grumman
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: ADP
+  yahoo: ADP
+  name: Automatic Data Processing
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: PAYX
+  yahoo: PAYX
+  name: Paychex
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: LOW
+  yahoo: LOW
+  name: Lowe's
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MCD
+  yahoo: MCD
+  name: McDonald's
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: YUM
+  yahoo: YUM
+  name: Yum! Brands
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: T
+  yahoo: T
+  name: AT&T
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: VZ
+  yahoo: VZ
+  name: Verizon
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: DUK
+  yahoo: DUK
+  name: Duke Energy
+  exchange: US
+  currency: USD
+  sector: Utilities
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: SO
+  yahoo: SO
+  name: Southern Company
+  exchange: US
+  currency: USD
+  sector: Utilities
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: ABT
+  yahoo: ABT
+  name: Abbott Laboratories
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
+- symbol: MDT
+  yahoo: MDT
+  name: Medtronic
+  exchange: US
+  currency: USD
+  sector: Health Care
+  asset_type: stock
+  market: US
+  group: us_stock
+  interlisted_pair: null
