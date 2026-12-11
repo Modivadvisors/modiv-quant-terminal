@@ -152,10 +152,13 @@ def review(states: dict[str, StrategyState], cfg: dict, now: pd.Timestamp, day0:
                 if z >= p["graduate_min_z"]:
                     move(sid, "live", f"{len(r)} probation sessions; forward z {z:+.2f} ≥ {p['graduate_min_z']} "
                                       "(at least as good as the backtest expected)")
-        # 3. shadow → probation (best forward evidence first, within the capital slots)
+        # 3. shadow → probation (best forward evidence first, within the capital slots). With the board
+        #    (D-043), promotion needs a board approval instead, applied by the trade run (quant/board.py).
         holders = [k for k, v in cur.items() if v in CAPITAL]
         elig = []
         for sid, s in states.items():
+            if cfg.get("board", {}).get("require_approval"):
+                break
             if cur[sid] != "shadow" or sid == baseline_id:
                 continue
             r = stage_returns(s)

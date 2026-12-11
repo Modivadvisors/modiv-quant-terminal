@@ -23,6 +23,7 @@ from jobs.common import Ctx, finish, heartbeat, live_usdcad, make_ctx, settings
 from quant.allocator.allocator import book_targets, strategy_weights
 from quant.allocator.lifecycle import CAPITAL, StrategyState, risk_check, stage_returns
 from quant.backtest.costs import build_cost_model
+from quant.board import apply as board_apply
 from quant.calendars import get_calendar, last_completed_session
 from quant.council import COUNCIL_ID
 from quant.council import plan as council_plan
@@ -32,6 +33,8 @@ from quant.execution.orders import Phase, build_orders, desired_now, enforce_buy
 from quant.execution.tsx_sim_broker import SimOrder, TSXSimBroker
 from quant.features.regime import regime_components, regime_labels
 from quant.ledger.ledger import SleeveLedger, VirtualBook, allocate_fill, net_targets
+from quant.pm import adjust_target, apply_to_signals
+from quant.pm import plan as pm_plan
 from quant.risk.limits import evaluate_kill, in_earnings_blackout, stale_symbols, trading_allowed
 from quant.strategies.intraday import INTRADAY_SYMBOLS, IntradayStrategy
 from quant.strategies.registry import from_spec
@@ -300,6 +303,7 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     for v in status.values():
         if v["status"] == "demoted":  # pre-D-033 name for a cut
             v["status"] = "cut"
+    apply_board_decisions(ctx, status)
     # books holding real shares for a strategy that no longer holds capital: sold off (wind-down)
     winding = sorted({sid for (sid, _), b in state.books.items()
                       if not b.shadow and any(abs(q) > 1e-9 for q in b.qty.values())
@@ -316,6 +320,12 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
             log.error("strategy", f"Could not rebuild {sid}", error=str(exc))
 
     # council book (D-042): pitches approved by the Claude council, executed here under the hard limits
+    pm_acts = []
+    if cfg.get("pm", {}).get("enabled"):
+        try:
+            pm_acts = db.select("pm_actions", eq={"status": "active"})
+        except Exception as exc:  # noqa: BLE001
+            log.error("pm", "Could not read PM actions", error=str(exc))
     pitches = []
     if cfg.get("council", {}).get("enabled"):
         try:
@@ -332,7 +342,7 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     need |= {s for (sid, sl), b in state.books.items() for s in b.qty}
     us_pos = deps.alpaca.positions()
     need |= set(us_pos) | set(state.ca_pos) | {"SPY", "XIU.TO"}
-    need |= {p["symbol"] for p in pitches if p.get("symbol") in meta.index}
+    need |= {p["symbol"] for p in [*pitches, *pm_acts] if p.get("symbol") in meta.index}
     us_syms = sorted(s for s in need if _market_of(meta, s) == "US")
     ca_syms = sorted(s for s in need if _market_of(meta, s) == "CA")
     qus = deps.us_quotes(us_syms) if us_syms else pd.DataFrame(columns=["last", "quote_ts"])
@@ -420,10 +430,24 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     sw = strategy_weights(vols, cfg["allocator"], regime)
     pc = cfg["pipeline"]["probation_capital"]
     sw = {k: w * (pc if k in probation else 1.0) for k, w in sw.items()}
+    pmp = None
+    if pm_acts:
+        try:
+            unis = {k: set(strategies[k].symbols(md) if hasattr(strategies[k], "symbols") else strategies[k].universe)
+                    for k in live}
+            pmp = pm_plan(pm_acts, set(live), unis, state.books, prices, stale, cfg, now)
+            apply_to_signals(pmp, sig, sw)
+            for (sid, sym), note in pmp.notes.items():
+                if sid in strategies:
+                    strategies[sid].symbol_notes = {**(getattr(strategies[sid], "symbol_notes", None) or {}), sym: note}
+        except Exception as exc:  # noqa: BLE001  (PM instructions must never stop the strategies)
+            log.error("pm", "PM actions could not be applied this run", error=str(exc))
+            pmp = None
     cplan = None
     if cfg.get("council", {}).get("enabled"):
         try:
-            cplan = council_plan(pitches, state.books, cfg, meta, prices, stale, total, usdcad, now)
+            cplan = council_plan(pitches, state.books, cfg, meta, prices, stale, total, usdcad, now,
+                                 {sym: why for (sid, sym), why in (pmp.exits.items() if pmp else []) if sid == COUNCIL_ID})
         except Exception as exc:  # noqa: BLE001
             log.error("council", "Council plan failed; council book unchanged this run", error=str(exc))
     if cplan is not None:
@@ -464,8 +488,13 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
             exits.update({k: "a break in trading follows today's close (a pause or the end of the test), so every "
                              "position is closed before today's close" for k in live if k not in exits})
         submitted = make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash,
-                                    ph, earn, regime, sig, last_day, winding, exits)
+                                    ph, earn, regime, sig, last_day, winding, exits, pmp)
 
+    for u in (pmp.updates if pmp else []):
+        try:
+            db.update("pm_actions", {k: v for k, v in u.items() if k != "id"}, {"id": u["id"]})
+        except Exception as exc:  # noqa: BLE001
+            log.error("pm", f"Could not update PM action {u['id']}", error=str(exc))
     if cplan is not None:
         for u in cplan.updates:  # status changes (open, closing, closed, expired, invalid)
             try:
@@ -529,6 +558,48 @@ def _minutes_since_close(market: str, now: pd.Timestamp) -> float:
 
 def _phase_txt(p: Phase) -> str:
     return "open" if p.open_ else ("pre-open" if p.pre_open else ("closed" if p.closed else "n/a"))
+
+
+def apply_board_decisions(ctx: Ctx, status: dict) -> None:
+    """Board approvals/revocations (D-043) applied at the start of a run, within compliance."""
+    cfg, db, log, now = ctx.cfg, ctx.db, ctx.log, ctx.now
+    if not cfg.get("board", {}).get("enabled"):
+        return
+    try:
+        decs = db.select("board_decisions", eq={"status": "approved"})
+        if not decs:
+            return
+        lim = cfg["validation"]["promotion"]["max_corr_with_live"]
+        st_rows, upd = board_apply(decs, status, cfg, now, lambda sid, holders: _bt_corr_ok(db, sid, holders, lim))
+    except Exception as exc:  # noqa: BLE001  (board bookkeeping must never stop trading)
+        log.error("board", "Board decisions could not be applied", error=str(exc))
+        return
+    for r in st_rows:
+        db.upsert("strategy_status", r, "strategy_id")
+        log.event("INFO", "board", f"{r['strategy_id']}: {r['previous']} → {r['status']}. {r['reason']}",
+                  {"strategy_id": r["strategy_id"]})
+    for u in upd:
+        db.update("board_decisions", {k: v for k, v in u.items() if k != "id"}, {"id": u["id"]})
+
+
+def _bt_corr_ok(db, sid: str, holders: list[str], lim: float) -> bool:
+    """Backtest returns of ``sid`` vs each capital holder: below the correlation limit (missing data passes)."""
+    def rets(k: str) -> pd.Series:
+        rows = db.select("backtest_equity", eq={"strategy_id": k}, columns="ts,equity")
+        if not rows:
+            return pd.Series(dtype=float)
+        e = pd.DataFrame(rows).assign(ts=lambda d: pd.to_datetime(d["ts"], utc=True)).set_index("ts")["equity"]
+        return pd.to_numeric(e).sort_index().pct_change().dropna()
+
+    r = rets(sid)
+    if len(r) < 20:
+        return True
+    for h in holders:
+        o = rets(h)
+        j = pd.concat([r, o], axis=1, join="inner").dropna()
+        if len(j) >= 20 and abs(j.iloc[:, 0].corr(j.iloc[:, 1])) >= lim:
+            return False
+    return True
 
 
 def _strategy_returns(db, spec_row: dict, sid: str) -> pd.Series:
@@ -676,7 +747,7 @@ def flatten_all(ctx: Ctx, deps: Deps, state: RunState, now: pd.Timestamp) -> Non
 
 def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash, ph, earn,
                     regime, sig, last_day: bool = False, winding: list[str] | None = None,
-                    exits: dict[str, str] | None = None) -> list:
+                    exits: dict[str, str] | None = None, pmp=None) -> list:
     cfg, db, log, now, meta = ctx.cfg, ctx.db, ctx.log, ctx.now, ctx.meta
     band = cfg["risk"]["rebalance_band"]
     pend, pend_buys = {}, {}
@@ -707,6 +778,8 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
             final = {}
             for sym in set(want) | set(cur):
                 t, c = int(want.get(sym, 0)), cur.get(sym, 0)
+                if pmp is not None:
+                    t = adjust_target(pmp, sid, sym, t, c)
                 if sym in stale and t != c:
                     log.info("risk", f"{sid}: {sym} stale, holding {c}", strategy=sid)
                     t = c

@@ -297,3 +297,26 @@ Format: **D-NNN (date): decision.** Reason.
     (`report_email.enabled: false`) and kept only as a fallback.
   - *Limits of the agent:* it may pause trading (TRADING_ENABLED=false) on a clear malfunction, but never
     flattens, changes safety rules, raises limits or edits the test calendar without Kai.
+- **D-043 (2026-12-11): The firm: analysts, board, PM and compliance.** Kai named the roles and widened
+  the agents' powers.
+  - *Analysts:* the research run and the lab (systematic, unchanged). They find, backtest and screen
+    strategies and simulate the best in shadow.
+  - *Board:* five Claude members (quant, risk, fundamentals, macro, devil's advocate) meet nightly and
+    vote, 3 of 5.
+    - Board approval now **replaces** the automatic shadow → probation step
+      (`board.require_approval`; `lifecycle.review` no longer promotes). Kai chose "screen + board, then
+      quarter size".
+    - The trade run applies approvals (`quant/board.py`) only if the strategy is still in shadow, a
+      capital slot is free and its backtest correlation with holders is under the limit.
+    - Probation (25%, 20 sessions) → live is unchanged and mechanical. The board can revoke a holder.
+  - *PM:* the engine executes approved strategies every 15 minutes. A Claude PM agent checks in hourly
+    (Kai's choice), reviews in depth at midday, and reports nightly. It writes `pm_actions`
+    (`quant/pm.py`, checked in code every run):
+    - `exit`: take profit or cut. This includes idea-book positions when it judges the target met, as
+      Kai asked.
+    - `skip`: don't add to a position.
+    - `add`: act intraday on an approved strategy's logic. Capital holders only, the strategy's universe,
+      ≤ 2% each, ≤ 10% in total, a stop below the price, ≤ 7 days.
+  - *Idea book:* the single-stock pitches of D-042, kept (Kai's choice).
+  - *Compliance:* code and DB constraints. Agents only write rows; the engine executes them.
+  - *Next:* shorting up to 130/30 (Kai's choice), after checking Alpaca's short-selling rules (D-044).

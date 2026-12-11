@@ -120,4 +120,4 @@ def test_council_pitch_trades_through_the_engine(panel):  # noqa: F811
     from quant.reports.daily import build_daily_report
 
     md_, m = build_daily_report(_ctx(db, "2026-12-14 21:30"))
-    assert "## Claude council book" in md_ and "CLOSED" in md_ and m["council"]["open"] == 0
+    assert "## Idea book" in md_ and "CLOSED" in md_ and m["council"]["open"] == 0

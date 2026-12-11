@@ -12,12 +12,14 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - A separate project from AXIOM. Never touch AXIOM.
 - **Pure quant for every systematic strategy**: no LLM in their signals, sizing or the template report.
   Statistical ML (LightGBM) only when validated walk-forward like everything else.
-- **One exception, the Claude council book (D-042, Kai's decision):** a nightly manager agent may pitch
-  discretionary paper trades; five council subagents vote; 3 of 5 approves. Max 10% of the book, 3%
-  per pitch, our universe only, long-only, every pitch with a stop, target and max hold. The agent only
-  writes `council_pitches` rows; the deterministic engine executes them under every hard limit
-  (`quant/council.py`, `config.council`). AI-written text is always labelled ("Manager's notes").
-  Procedure: `agent/PLAYBOOK.md`.
+- **The firm (D-042, D-043, Kai's decisions):** *analysts* = research + lab (systematic, as above);
+  *board* = five Claude members voting nightly, 3 of 5; *PM* = the engine plus a Claude PM agent
+  (hourly checks, a midday review, the nightly report); *compliance* = code (`quant/board.py`,
+  `quant/pm.py`, `quant/council.py`, risk limits, DB constraints). A shadow strategy gets capital only
+  by board approval (then probation → live). The PM may exit/skip any position and `add` within an
+  approved strategy's logic (≤2% each, ≤10% total, stop required). The idea book holds board-approved
+  single stocks (≤10% total, 3% each). Agents only write DB rows; the deterministic engine executes
+  under every hard limit. AI-written text is always labelled. Procedure: `agent/PLAYBOOK.md`.
 
 ## Absolute rules (never break)
 1. **No real money, ever.** No live-trading path, no "live mode" flag. The engine refuses to start
@@ -118,9 +120,9 @@ section before working on a component. Log any deviation from the spec in `DECIS
   `select * from ops.dispatch_status limit 20` (204 = accepted, `no_token` = Vault secret missing). To
   change a time, re-run `cron.schedule('<job>', '<cron>', ...)` and edit the migration to match.
 - `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
-- **Manager agent (D-042):** a Claude scheduled task (fresh cloud session, Mon–Fri 6:41 pm Toronto)
-  follows `agent/PLAYBOOK.md`: health check and fixes (test, then push), fund review, council meeting,
-  `agent_notes`, and the nightly email to Kai via the Gmail connector (recipient in `settings`).
+- **PM agent (D-042/D-043):** Claude scheduled tasks (fresh cloud sessions, Toronto time): hourly checks
+  10:11/11:11/13:11/14:11/15:11, a midday review at 12:11, and the nightly report → board meeting →
+  email at 18:41, all following `agent/PLAYBOOK.md`. The email goes via the Gmail connector (recipient in `settings`).
 - All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
   minutes logged to the DB. Public repo: standard runners are free and no budget applies (dispatch
   runs don't depend on the 60-day inactivity rule). Private repo: stay under

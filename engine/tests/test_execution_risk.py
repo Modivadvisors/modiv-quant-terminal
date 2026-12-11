@@ -525,6 +525,7 @@ def test_lifecycle_baseline_fallback_and_step_aside(cfg):
 
 
 def test_lifecycle_shadow_to_probation_needs_sessions_and_consistency(cfg):
+    cfg = {**cfg, "board": {**cfg["board"], "require_approval": False}}  # automatic path (pre-D-043)
     p = cfg["pipeline"]
     n = p["shadow_min_sessions"]
     ev = _ev(False, sr=0.8, dsr=0.0)
@@ -546,6 +547,7 @@ def test_lifecycle_shadow_to_probation_needs_sessions_and_consistency(cfg):
 
 
 def test_lifecycle_capital_slots_correlation_and_cuts(cfg):
+    cfg = {**cfg, "board": {**cfg["board"], "require_approval": False}}  # automatic path (pre-D-043)
     p, a = cfg["pipeline"], cfg["allocator"]
     r = _r(0.01, n=300, seed=5)
     n = p["shadow_min_sessions"]
@@ -681,3 +683,10 @@ def test_memory_db_upsert_select_update():
     assert db.select("t") == [{"id": 2, "v": "z", "ts": "2026-12-15T00:00:00+00:00"}]
     db.set_setting("TRADING_ENABLED", False)
     assert db.get_setting("TRADING_ENABLED") is False and db.get_setting("missing", 5) == 5
+
+
+def test_lifecycle_needs_a_board_vote_when_required(cfg):
+    """D-043: with the board on, shadow strategies are never promoted automatically."""
+    n = cfg["pipeline"]["shadow_min_sessions"]
+    ok = {"A": _st("shadow", [0.001] * (n + 5), ev=_ev(False, sr=0.8, dsr=0.0), since="2026-12-01")}
+    assert not [c for c in lc.review(ok, cfg, NOW) if c.new == "probation"]

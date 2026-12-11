@@ -83,7 +83,8 @@ def validate(p: dict, cfg: dict, meta: pd.DataFrame, votes_needed: int) -> str |
 
 
 def plan(pitches: list[dict], books: dict, cfg: dict, meta: pd.DataFrame, prices: dict[str, float],
-         stale: set[str], total: float, usdcad: float, now: pd.Timestamp) -> CouncilPlan | None:
+         stale: set[str], total: float, usdcad: float, now: pd.Timestamp,
+         pm_exits: dict[str, str] | None = None) -> CouncilPlan | None:
     """Council targets for this run, and the status changes to write back. None when there is nothing
     approved, open or closing and the book holds no shares."""
     c = cfg["council"]
@@ -98,7 +99,7 @@ def plan(pitches: list[dict], books: dict, cfg: dict, meta: pd.DataFrame, prices
     if not entries and not closes and not held:
         return None
 
-    s = CouncilStrategy(family="council", name="Claude council", params={}, universe=sorted(held),
+    s = CouncilStrategy(family="council", name="Idea book (board)", params={}, universe=sorted(held),
                         signal_fn=_no_signal, execution="open", expected_hold_days=c["max_hold_days"],
                         hypothesis="Discretionary paper trades pitched by the manager agent and approved by a "
                                    "majority of a five-member Claude council (D-042).",
@@ -155,7 +156,9 @@ def plan(pitches: list[dict], books: dict, cfg: dict, meta: pd.DataFrame, prices
                     pnl_usd=(float(p.get("shares") or 0) * ((px or 0) - float(p.get("entry_price") or 0))) / fx(sym),
                     status_reason=p.get("status_reason") or "position sold")
                 continue
-            if px and sym not in stale:
+            if pm_exits and sym in pm_exits:  # the PM judged the target met or the thesis broken
+                upd(p, status="closing", status_reason=pm_exits[sym])
+            elif px and sym not in stale:
                 held_days = _sessions_between(pd.Timestamp(p["opened_at"]), now)
                 if px <= float(p["stop_price"]):
                     upd(p, status="closing", status_reason=f"stop-loss: {px:,.2f} ≤ {float(p['stop_price']):,.2f}")

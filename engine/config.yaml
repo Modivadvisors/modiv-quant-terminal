@@ -82,6 +82,21 @@ costs:
     ca_etf: 8.0
     ca_stock: 10.0
 
+# The board (D-043): five Claude members vote nightly on strategies the analysts found. A majority moves a
+# shadow strategy (one that passes the screen) to probation; the shadow waiting period no longer applies.
+board:
+  enabled: true
+  require_approval: true        # shadow → probation only by board vote (no automatic promotion)
+  min_votes: 3                  # of 5
+  approval_expiry_days: 7       # an approval waiting for a free capital slot lapses after this
+
+# The portfolio manager's intraday actions (D-043), checked in code by every trade run.
+pm:
+  enabled: true
+  max_add_weight: 0.02          # one 'add' (acting on an approved strategy's logic): at most 2% of the book
+  max_add_total: 0.10           # all open adds together: at most 10% of the book
+  max_add_days: 7               # an add expires within this many days; the strategy's own signal decides after
+
 # Claude council book (D-042): discretionary paper trades pitched by the nightly manager agent and approved
 # by a majority of a five-member council. The engine re-checks every limit here before trading.
 council:
