@@ -24,6 +24,8 @@ from quant.allocator.allocator import book_targets, strategy_weights
 from quant.allocator.lifecycle import CAPITAL, StrategyState, risk_check, stage_returns
 from quant.backtest.costs import build_cost_model
 from quant.calendars import get_calendar, last_completed_session
+from quant.council import COUNCIL_ID
+from quant.council import plan as council_plan
 from quant.data.panel import MarketData
 from quant.execution.alpaca_broker import make_client_order_id
 from quant.execution.orders import Phase, build_orders, desired_now, enforce_buying_power, market_phase
@@ -301,7 +303,7 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     # books holding real shares for a strategy that no longer holds capital: sold off (wind-down)
     winding = sorted({sid for (sid, _), b in state.books.items()
                       if not b.shadow and any(abs(q) > 1e-9 for q in b.qty.values())
-                      and status.get(sid, {}).get("status") not in CAPITAL})
+                      and status.get(sid, {}).get("status") not in CAPITAL and sid != COUNCIL_ID})
     want_ids = sorted({k for k, v in status.items() if v["status"] in (*CAPITAL, "shadow")} | set(winding))
     specs = {r["strategy_id"]: r for r in db.select("strategies", eq={"strategy_id": want_ids})} if want_ids else {}
     live_ids = [k for k, v in status.items() if v["status"] in CAPITAL and k in specs]
@@ -313,6 +315,14 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
         except Exception as exc:
             log.error("strategy", f"Could not rebuild {sid}", error=str(exc))
 
+    # council book (D-042): pitches approved by the Claude council, executed here under the hard limits
+    pitches = []
+    if cfg.get("council", {}).get("enabled"):
+        try:
+            pitches = db.select("council_pitches", eq={"status": ["approved", "open", "closing"]})
+        except Exception as exc:  # noqa: BLE001  (the council must never stop the quant strategies)
+            log.error("council", "Could not read council pitches", error=str(exc))
+
     # 4. data + quotes ------------------------------------------------------------------------------
     md_full = deps.panel()
     md = completed_panel(md_full, now)
@@ -322,6 +332,7 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     need |= {s for (sid, sl), b in state.books.items() for s in b.qty}
     us_pos = deps.alpaca.positions()
     need |= set(us_pos) | set(state.ca_pos) | {"SPY", "XIU.TO"}
+    need |= {p["symbol"] for p in pitches if p.get("symbol") in meta.index}
     us_syms = sorted(s for s in need if _market_of(meta, s) == "US")
     ca_syms = sorted(s for s in need if _market_of(meta, s) == "CA")
     qus = deps.us_quotes(us_syms) if us_syms else pd.DataFrame(columns=["last", "quote_ts"])
@@ -409,6 +420,21 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     sw = strategy_weights(vols, cfg["allocator"], regime)
     pc = cfg["pipeline"]["probation_capital"]
     sw = {k: w * (pc if k in probation else 1.0) for k, w in sw.items()}
+    cplan = None
+    if cfg.get("council", {}).get("enabled"):
+        try:
+            cplan = council_plan(pitches, state.books, cfg, meta, prices, stale, total, usdcad, now)
+        except Exception as exc:  # noqa: BLE001
+            log.error("council", "Council plan failed; council book unchanged this run", error=str(exc))
+    if cplan is not None:
+        strategies[COUNCIL_ID], sig[COUNCIL_ID] = cplan.strategy, cplan.sig
+        live.append(COUNCIL_ID)
+        sw[COUNCIL_ID] = cplan.weight
+        for e in cplan.events:
+            log.info("council", e)
+        if cplan.targets:
+            db.insert("signals", [{"ts": now, "run_id": ctx.run_id, "strategy_id": COUNCIL_ID, "symbol": sym,
+                                   "value": w, "target_weight": w, "status": "council"} for sym, w in cplan.targets.items()])
     for sid in live:  # a strategy that just left shadow: its simulated shares are closed on paper first
         for sleeve in ("US", "CA"):
             b = state.books.get((sid, sleeve))
@@ -439,6 +465,16 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
                              "position is closed before today's close" for k in live if k not in exits})
         submitted = make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash,
                                     ph, earn, regime, sig, last_day, winding, exits)
+
+    if cplan is not None:
+        for u in cplan.updates:  # status changes (open, closing, closed, expired, invalid)
+            try:
+                db.update("council_pitches", {k: v for k, v in u.items() if k != "id"}, {"id": u["id"]})
+                if "status" in u:
+                    log.event("INFO", "council", f"pitch {u['id']} → {u['status']}: {u.get('status_reason', '')}",
+                              {"pitch_id": u["id"]})
+            except Exception as exc:  # noqa: BLE001
+                log.error("council", f"Could not update pitch {u['id']}", error=str(exc))
 
     # 12. shadow books -----------------------------------------------------------------------------
     update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdcad, total, ph, last_day)
@@ -768,6 +804,9 @@ def _rationale(s, o, d: int, w: float, regime: str, sleeve: str, exit_why: str |
     tif = {"opg": "at the opening auction", "cls": "at the closing auction", "day": f"with a limit at {o.limit_price}"}[o.tif]
     if exit_why and d < 0:
         return f"{s.name} ({s.id}) sells {abs(d)} {o.symbol} {tif} ({sleeve} sleeve): {exit_why}."
+    note = (getattr(s, "symbol_notes", None) or {}).get(o.symbol)
+    if note:  # council trades: the pitch's thesis or the exit rule that fired
+        return f"{s.name} {verb}s {abs(d)} {o.symbol} {tif} ({sleeve} sleeve), regime {regime}: {note}."
     rules = getattr(s, "rules_text", "") or s.name
     return (f"{s.name} ({s.id}) wants to {verb} {abs(d)} {o.symbol} {tif}: target {w:.1%} of the total book "
             f"({sleeve} sleeve), regime {regime}. Rule: {rules}. Expected hold ~{hold} trading days. "

@@ -10,8 +10,14 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Day 0 research picks strategies; then a **continuous** paper test (Dec 11 onward, holiday pause
   Dec 19 – Jan 3, flat before it) with template checkpoint verdicts every week (D-033).
 - A separate project from AXIOM. Never touch AXIOM.
-- **Pure quant: no LLM anywhere in the trading loop or the reports.** Statistical ML (LightGBM) is
-  allowed only when it is validated walk-forward like everything else.
+- **Pure quant for every systematic strategy**: no LLM in their signals, sizing or the template report.
+  Statistical ML (LightGBM) only when validated walk-forward like everything else.
+- **One exception, the Claude council book (D-042, Kai's decision):** a nightly manager agent may pitch
+  discretionary paper trades; five council subagents vote; 3 of 5 approves. Max 10% of the book, 3%
+  per pitch, our universe only, long-only, every pitch with a stop, target and max hold. The agent only
+  writes `council_pitches` rows; the deterministic engine executes them under every hard limit
+  (`quant/council.py`, `config.council`). AI-written text is always labelled ("Manager's notes").
+  Procedure: `agent/PLAYBOOK.md`.
 
 ## Absolute rules (never break)
 1. **No real money, ever.** No live-trading path, no "live mode" flag. The engine refuses to start
@@ -112,6 +118,9 @@ section before working on a component. Log any deviation from the spec in `DECIS
   `select * from ops.dispatch_status limit 20` (204 = accepted, `no_token` = Vault secret missing). To
   change a time, re-run `cron.schedule('<job>', '<cron>', ...)` and edit the migration to match.
 - `kill.yml` (manual): flatten both sleeves and set TRADING_ENABLED=false. `ci.yml`: tests and lint.
+- **Manager agent (D-042):** a Claude scheduled task (fresh cloud session, Mon–Fri 6:41 pm Toronto)
+  follows `agent/PLAYBOOK.md`: health check and fixes (test, then push), fund review, council meeting,
+  `agent_notes`, and the nightly email to Kai via the Gmail connector (recipient in `settings`).
 - All workflows: `workflow_dispatch`, a concurrency group (no cancel), pip/data cache, and runtime
   minutes logged to the DB. Public repo: standard runners are free and no budget applies (dispatch
   runs don't depend on the 60-day inactivity rule). Private repo: stay under

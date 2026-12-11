@@ -277,3 +277,23 @@ Format: **D-NNN (date): decision.** Reason.
   public repository. It sends once per day (`settings.report_emailed_date`), skips days with no NYSE or
   TSX session, and logs and skips if the secrets are missing. A failed send never fails the workflow.
   No LLM: the email is the same template as the RPT panel.
+- **D-042 (2026-12-11): A Claude manager agent and a council book, with AI trading allowed in one
+  capped sleeve.** Kai changed the core "pure quant, no LLM" rule. He wants an agent that runs
+  everything as fund manager and software engineer, and that may make paper trades with enough evidence,
+  "like a stock pitch", approved by a council of five agents by majority. His answers: fix, test and push
+  on its own; nightly email only; labelled AI commentary; 10% of the book in total and 3% per pitch;
+  simple majority (3 of 5); our 147-instrument universe; meets nightly with rule-based exits.
+  - *Design:* the agent never touches a broker. It writes `council_pitches` rows (thesis, evidence,
+    entry limit, stop, target, max hold, weight, and all five votes). Each trade run turns approved rows
+    into one extra book, `council`, after `quant/council.py` re-checks every limit in code: universe,
+    votes, 3%/10%, stop below entry and target, max hold ≤ 60, one position per symbol, and expiry
+    after 2 sessions unfilled. The table's CHECK constraints are an independent second guard. Exits are
+    mechanical (stop, target, time, or an approved 'close' pitch). Every other limit applies unchanged:
+    per-name and sector caps, the kill switch, buying power, stale data, and flattening before breaks.
+  - *Unchanged:* the systematic strategies, their validation and pipeline, and the template report
+    (still no LLM). The council book is not regime-scaled or inverse-vol weighted (its sizes come from
+    the pitch), and the risk officer's backtest-based cut doesn't apply (it has no backtest); its stops do.
+  - *Email:* the agent emails from Kai's Gmail via the connector, so the SMTP job (D-041) is off
+    (`report_email.enabled: false`) and kept only as a fallback.
+  - *Limits of the agent:* it may pause trading (TRADING_ENABLED=false) on a clear malfunction, but never
+    flattens, changes safety rules, raises limits or edits the test calendar without Kai.

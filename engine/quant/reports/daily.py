@@ -216,6 +216,38 @@ def _trades(db, today, strat, m) -> list[str]:
     return out + [""]
 
 
+def _council(db, cfg, today, m) -> list[str]:
+    """The Claude council book (D-042): open positions with P&L, and tonight's decisions with the vote."""
+    if not cfg.get("council", {}).get("enabled"):
+        return []
+    try:
+        rows = db.select("council_pitches")
+    except Exception:  # noqa: BLE001
+        return []
+    p = strategy_pnl(db, "council", today)
+    active = [r for r in rows if r["status"] in ("approved", "open", "closing")]
+    recent = [r for r in rows if str(r.get("meeting_date", ""))[:10] == today.isoformat()
+              or str(r.get("closed_at") or "")[:10] == today.isoformat()]
+    m["council"] = {"open": sum(r["status"] == "open" for r in rows), "pnl": p["pnl"], "day": p["day"]}
+    c = cfg["council"]
+    out = [f"## Claude council book (AI discretionary, max {c['max_total']:.0%} of the book)",
+           f"- P&L: today {_sgn_usd(p['day'])}, since start {_sgn_usd(p['pnl'])}" if p["pnl"] is not None
+           else "- No council trades yet."]
+    for r in sorted(active, key=lambda r: r["id"]):
+        if r.get("kind") == "close":
+            continue
+        out.append(f"- #{r['id']} {r['symbol']} {r['status'].upper()} ({r.get('votes_for')}/5): weight {float(r['weight']):.1%}, "
+                   f"stop {float(r['stop_price']):,.2f}, target {float(r['target_price']):,.2f}, max {r['max_hold_days']} sessions"
+                   + (f", entry {float(r['entry_price']):,.2f}" if r.get("entry_price") else "")
+                   + (f". {r['status_reason']}" if r.get("status_reason") else ""))
+    for r in sorted(recent, key=lambda r: r["id"]):
+        if r["status"] in ("rejected", "invalid", "expired", "closed"):
+            extra = f", P&L {_sgn_usd(r['pnl_usd'])}" if r.get("pnl_usd") is not None else ""
+            out.append(f"- #{r['id']} {r.get('kind', 'entry')} {r['symbol']}: {r['status'].upper()} "
+                       f"({r.get('votes_for')}/5){extra}. {r.get('status_reason') or ''}")
+    return out + [""]
+
+
 def _watch(ctx, today, st, rows, regime, m) -> list[str]:
     """What to look out for next session: calendar, events, checkpoints, stage changes, risk limits, halts."""
     from jobs.window import checkpoints, is_last_session, test_sessions
@@ -327,6 +359,7 @@ def build_daily_report(ctx, res=None, changes=None) -> tuple[str, dict]:
     strat = {s["strategy_id"]: s for s in db.select("strategies")}
     strategies, rows = _strategies(db, cfg, today, status, strat, m)
     trades = _trades(db, today, strat, m)
+    council = _council(db, cfg, today, m)
     try:
         watch = _watch(ctx, today, st, rows, m.get("regime"), m)
     except Exception as exc:  # noqa: BLE001  (a calendar or config gap must not lose the whole report)
@@ -353,7 +386,7 @@ def build_daily_report(ctx, res=None, changes=None) -> tuple[str, dict]:
                   + (f"; events: {', '.join(m['events_next'])}." if m.get("events_next") else "."))
 
     lines = [f"# MODIV QUANT TERMINAL: DAILY REPORT {today.isoformat()}", "", *tl, "", *book, *regime_lines,
-             *strategies, *trades, *watch]
+             *strategies, *council, *trades, *watch]
 
     # pipeline: generator → shadow → probation → live, with the risk officer cutting
     counts = {k: sum(1 for s in status if s["status"] == k) for k in ("shadow", "probation", "live", "cut", "retired")}

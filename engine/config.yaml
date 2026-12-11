@@ -82,6 +82,16 @@ costs:
     ca_etf: 8.0
     ca_stock: 10.0
 
+# Claude council book (D-042): discretionary paper trades pitched by the nightly manager agent and approved
+# by a majority of a five-member council. The engine re-checks every limit here before trading.
+council:
+  enabled: true
+  max_total: 0.10               # the whole council book: at most 10% of the total book
+  max_per_pitch: 0.03           # one idea: at most 3% of the total book
+  min_votes: 3                  # of 5 council members (simple majority, Kai's choice)
+  max_hold_days: 60             # upper bound a pitch may set for its holding period (sessions)
+  entry_expiry_sessions: 2      # an approved entry not filled within this many sessions expires
+
 validation:
   train_years: 3
   test_months: 6
@@ -211,7 +221,7 @@ schedule:
 # Nightly email of the daily report (D-041). Credentials come only from GitHub secrets
 # SMTP_USER / SMTP_PASSWORD (a Gmail app password) / REPORT_EMAIL_TO (defaults to SMTP_USER).
 report_email:
-  enabled: true
+  enabled: false                # superseded by the manager agent's Gmail email (D-042); fallback only
   smtp_host: smtp.gmail.com
   smtp_port: 465                # SSL
   subject_prefix: "MQT daily report"

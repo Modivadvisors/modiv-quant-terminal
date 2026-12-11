@@ -555,6 +555,8 @@ def test_email_report_sends_once_per_trading_day(monkeypatch):
     sent = []
     ctx = _ctx(db, "2026-12-15 22:40")
     ctx.dry = False
+    assert email_report.run(ctx)["reason"] == "disabled in config"  # D-042: the manager agent emails instead
+    ctx.cfg = {**ctx.cfg, "report_email": {**ctx.cfg["report_email"], "enabled": True}}
     monkeypatch.delenv("SMTP_USER", raising=False)
     monkeypatch.delenv("SMTP_PASSWORD", raising=False)
     assert email_report.run(ctx, sender=lambda *a: sent.append(a))["reason"] == "smtp secrets missing"
@@ -568,6 +570,7 @@ def test_email_report_sends_once_per_trading_day(monkeypatch):
     assert msg["Subject"] == "MQT daily report 2026-12-15: book $99,531 (today -0.02%), 7 orders"
     assert email_report.run(ctx, sender=lambda *a: sent.append(a))["reason"] == "already sent" and len(sent) == 1
     sat = _ctx(db, "2026-12-19 16:00")
+    sat.cfg = ctx.cfg
     assert email_report.run(sat, sender=lambda *a: sent.append(a))["reason"] == "no session today"
     h = md_to_html("## TL;DR\n- **a** *b*\n  - c\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n_note_ <i>")
     assert "<b>a</b> <i>b</i>" in h and h.count("<ul") == 2 and "<td" in h and "---" not in h
