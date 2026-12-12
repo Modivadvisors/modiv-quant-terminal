@@ -175,7 +175,6 @@ export default function Terminal() {
           <Tape items={tape} />
           <div className="flex items-center gap-1 px-1">
             <Badge name="NYSE" st={st?.markets?.NYSE} />
-            <Badge name="TSX" st={st?.markets?.TSX} />
           </div>
         </header>
         {/* command line + F-keys */}

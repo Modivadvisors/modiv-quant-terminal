@@ -42,7 +42,7 @@ export default function RiskPanel() {
         <Kv k="1D CVAR 95% (PARAMETRIC)" v={pct(d.param?.cvar, 2)} />
         <Kv k="ANNUALIZED VOL" v={pct(d.volAnn, 1)} />
         <Kv k="BETA TO SPY" v={n(d.betaSpy, 2)} />
-        <Kv k="BETA TO XIU" v={n(d.betaXiu, 2)} />
+        <Kv k="BETA TO CANADA (EWC)" v={n(d.betaXiu, 2)} />
         <Kv k="MAX DRAWDOWN" v={pct(d.maxDd, 2)} />
         <Kv k="GROSS EXPOSURE" v={pct(d.gross, 1)} />
         <div className="mut pt-1">VAR/VOL USE {d.nDays} DAILY RETURNS OF THE LIVE BOOK. UNDER ~20 DAYS THESE ARE NOISY; BETAS USE 126 DAYS OF PANEL RETURNS OF CURRENT HOLDINGS.</div>

@@ -196,29 +196,27 @@ export async function main() {
     q("fills", { order: "ts.desc", limit: 10 }),
   ]);
 
-  // benchmark: 70% SPY / 30% XIU (XIU converted to USD at each run's USDCAD), rebased to our first equity point
-  const bm = await q("market_snapshots", { inList: { symbol: ["SPY", "XIU.TO"] }, gte: { ts: since }, order: "ts.asc", limit: 20000 });
+  // benchmark: 70% SPY / 30% EWC (MSCI Canada on NYSE Arca, USD; XIU.TO before D-045), rebased to our first point
+  const bm = await q("market_snapshots", { inList: { symbol: ["SPY", "EWC"] }, gte: { ts: since }, order: "ts.asc", limit: 20000 });
   const byTs = new Map<string, Record<string, number>>();
   for (const r of bm) {
     const k = new Date(r.ts).toISOString();
     byTs.set(k, { ...(byTs.get(k) || {}), [r.symbol]: Number(r.last) });
   }
-  const curve: { t: number; eq: number; bench: number | null; spy: number | null; xiu: number | null }[] = [];
-  let base: { eq: number; spy: number; xiuUsd: number } | null = null;
+  const curve: { t: number; eq: number; bench: number | null; spy: number | null; ewc: number | null }[] = [];
+  let base: { eq: number; spy: number; ewc: number } | null = null;
   for (const r of eq) {
     const k = new Date(r.ts).toISOString();
     const b = byTs.get(k);
     const e = Number(r.equity_usd);
-    const fx = Number(r.usdcad) || null;
-    let bench = null, spy = null, xiu = null;
-    if (b?.SPY && b?.["XIU.TO"] && fx) {
-      const xiuUsd = b["XIU.TO"] / fx;
-      if (!base) base = { eq: e, spy: b.SPY, xiuUsd };
+    let bench = null, spy = null, ewc = null;
+    if (b?.SPY && b?.EWC) {
+      if (!base) base = { eq: e, spy: b.SPY, ewc: b.EWC };
       spy = base.eq * (b.SPY / base.spy);
-      xiu = base.eq * (xiuUsd / base.xiuUsd);
-      bench = base.eq * (0.7 * (b.SPY / base.spy) + 0.3 * (xiuUsd / base.xiuUsd));
+      ewc = base.eq * (b.EWC / base.ewc);
+      bench = base.eq * (0.7 * (b.SPY / base.spy) + 0.3 * (b.EWC / base.ewc));
     }
-    curve.push({ t: new Date(r.ts).getTime() / 1000, eq: e, bench, spy, xiu });
+    curve.push({ t: new Date(r.ts).getTime() / 1000, eq: e, bench, spy, ewc });
   }
   const lm = await liveMark();
   const runLast = eq.length ? Number(eq[eq.length - 1].equity_usd) : null;
@@ -319,7 +317,8 @@ export async function ticker(raw: string, mkt: string) {
   const st = await settings();
   const { universe } = cfgOf(st);
   const sym = raw.toUpperCase();
-  const symbol = mkt === "CN" && !sym.endsWith(".TO") ? `${sym}.TO` : sym;
+  // D-045: Canada trades through its New York listings, so `RY CN` opens RY (NYSE), the line we can trade
+  const symbol = sym.replace(/\.TO$/, "");
   const meta = universe.find((u: any) => u.symbol === symbol) || null;
   const [daily, intraday, sig, pos, ords, qt] = await Promise.all([
     yahooChart(symbol, "1y", "1d").catch((e) => ({ error: String(e.message || e) })),
@@ -396,16 +395,17 @@ export async function port() {
       pnl, pnlPct: cost ? pnl / cost : null, weight: total ? mvUsd / total : null, mvUsd,
       owners: owners[`${r.sleeve}:${r.symbol}`] || [], daysHeld: fb ? Math.floor((Date.now() - new Date(fb).getTime()) / DAY) : null,
       sector: uni[r.symbol]?.sector ?? "?", assetType: uni[r.symbol]?.asset_type ?? "?",
+      country: String(uni[r.symbol]?.group ?? "").startsWith("ca_") ? "CANADA (NYSE-LISTED)" : "US",
     };
   });
-  const agg = (k: "sleeve" | "sector" | "assetType") => {
+  const agg = (k: "country" | "sector" | "assetType") => {
     const m: Record<string, number> = {};
     for (const b of blotter) m[(b as any)[k]] = (m[(b as any)[k]] || 0) + (b.weight || 0);
     return Object.entries(m).map(([name, w]) => ({ name, w })).sort((a, b) => b.w - a.w);
   };
   return {
     ts, total, runTotal, usdcad, blotter, liveAsOf: lm.asOf, liveMarked: lm.marked,
-    exposure: { sleeve: agg("sleeve"), sector: agg("sector"), assetType: agg("assetType") },
+    exposure: { country: agg("country"), sector: agg("sector"), assetType: agg("assetType") },
     cash: { usUsd: num(us[0]?.cash), caCad: num(ca[0]?.cash), reservedUsd: num(st.ledger?.reserved_usd), total: num(tot[0]?.cash) },
     transfers: transfers.map((t) => ({ ts: t.ts, direction: t.direction, usd: num(t.usd), fx: num(t.fx_rate), fxCost: num(t.fx_cost), cad: num(t.cad), norbert: num(t.norbert_cost_usd), source: t.fx_source })),
   };

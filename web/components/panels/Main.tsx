@@ -29,7 +29,6 @@ export default function MainPanel({ go }: { go: (s: Screen) => void }) {
     : w.pause ? `HOLIDAY PAUSE ${w.pause[0]} → ${w.pause[1]} · RESUMES ${w.resumes ?? "—"}`
     : cont ? `CONTINUOUS SINCE ${w.start} · NEXT CHECKPOINT ${w.nextCheckpoint ?? "—"}`
     : d.day > d.days ? "TEST COMPLETE — SEE RPT <GO>" : `SESSIONS ${d.sessions[0]} → ${d.sessions[d.sessions.length - 1]}`;
-  const tot = (d.sleeves.us || 0) + (d.sleeves.ca || 0);
   return (
     <div className="grid-main">
       <Panel title="TEST WINDOW" style={{ gridColumn: "span 3" }}>
@@ -45,25 +44,21 @@ export default function MainPanel({ go }: { go: (s: Screen) => void }) {
         <P k="P&L WEEK" p={pnl.week} />
         <P k="P&L TOTAL" p={pnl.total} />
       </Panel>
-      <Panel title="CONSOLIDATED EQUITY VS 70/30 SPY/XIU (USD)" right={<span><span style={{ color: "#ff9f1c" }}>■</span> BOOK <span style={{ color: "#e8e8e8" }}>■</span> BLEND <span style={{ color: "#4ea1ff" }}>■</span> SPY <span style={{ color: "#c77dff" }}>■</span> XIU</span>} style={{ gridColumn: "span 9" }}>
+      <Panel title="EQUITY (ALPACA PAPER ACCOUNT) VS 70/30 SPY/EWC" right={<span><span style={{ color: "#ff9f1c" }}>■</span> BOOK <span style={{ color: "#e8e8e8" }}>■</span> BLEND <span style={{ color: "#4ea1ff" }}>■</span> SPY <span style={{ color: "#c77dff" }}>■</span> EWC</span>} style={{ gridColumn: "span 9" }}>
         {d.curve.length ? (
           <Chart height={250} lines={[
             { name: "BOOK", color: "#ff9f1c", width: 2, data: d.curve.map((p: any) => ({ t: p.t, v: p.eq })) },
             { name: "BLEND", color: "#e8e8e8", data: d.curve.map((p: any) => ({ t: p.t, v: p.bench })) },
             { name: "SPY", color: "#4ea1ff", dashed: true, data: d.curve.map((p: any) => ({ t: p.t, v: p.spy })) },
-            { name: "XIU", color: "#c77dff", dashed: true, data: d.curve.map((p: any) => ({ t: p.t, v: p.xiu })) },
+            { name: "EWC", color: "#c77dff", dashed: true, data: d.curve.map((p: any) => ({ t: p.t, v: p.ewc })) },
           ]} />
         ) : <Empty>NO EQUITY HISTORY YET. THE FIRST TRADE RUN WRITES IT.</Empty>}
       </Panel>
-      <Panel title="SLEEVES" style={{ gridColumn: "span 3" }}>
-        <Kv k="US (ALPACA PAPER)" v={`${usd(d.sleeves.us)}  ${tot ? pct(d.sleeves.us / tot, 1) : "—"}`} />
-        <Kv k="CA (TSX SIM)" v={`${usd(d.sleeves.ca)}  ${tot ? pct(d.sleeves.ca / tot, 1) : "—"}`} />
-        <Kv k="CA IN CAD" v={d.sleeves.caCad === null ? "—" : `C$${n(d.sleeves.caCad, 0)}`} />
-        <Kv k="USDCAD" v={n(d.sleeves.usdcad, 4)} />
-        <div className="flex h-2 mt-1 border border-[#2a2a2a]">
-          <div style={{ width: `${tot ? (100 * d.sleeves.us) / tot : 0}%`, background: "#4ea1ff" }} />
-          <div style={{ flex: 1, background: "#c77dff" }} />
-        </div>
+      <Panel title="ACCOUNT" style={{ gridColumn: "span 3" }}>
+        <Kv k="ALPACA PAPER (WHOLE BOOK)" v={usd(d.sleeves.us)} />
+        <Kv k="CANADA" v="NYSE LISTINGS, USD" />
+        <Kv k="USDCAD (INFO)" v={n(d.sleeves.usdcad, 4)} />
+        <div className="mut pt-1">ONLY WHAT ALPACA CAN TRADE (D-045). THE DEC 11 TSX SIM SLEEVE WAS RETIRED DEC 12.</div>
       </Panel>
       <Panel title="REGIME" style={{ gridColumn: "span 3" }}>
         {d.regime ? (

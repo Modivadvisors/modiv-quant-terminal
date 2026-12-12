@@ -12,7 +12,7 @@ export default function PortPanel({ go }: { go: (s: Screen) => void }) {
     <div className="grid-main">
       <Panel title="POSITIONS BLOTTER" right={d.ts ? `POSITIONS AS OF ${etStamp(d.ts)} ET · MARKED ${d.liveMarked ? "LIVE" : "AT LAST RUN"} ${etStamp(d.liveAsOf)} ET` : ""} style={{ gridColumn: "span 12" }}>
         {d.blotter.length ? (
-          <Table rows={d.blotter} keyOf={(r: any) => `${r.sleeve}${r.symbol}`} initialSort={["w", -1]} onRow={(r: any) => go({ code: "TICKER", arg: r.symbol.replace(".TO", ""), mkt: r.sleeve === "CA" ? "CN" : "US" })} cols={[
+          <Table rows={d.blotter} keyOf={(r: any) => `${r.sleeve}${r.symbol}`} initialSort={["w", -1]} onRow={(r: any) => go({ code: "TICKER", arg: r.symbol.replace(".TO", ""), mkt: "US" })} cols={[
             { k: "s", h: "SYMBOL", l: true, r: (r: any) => <span className="amb">{r.symbol}</span>, v: (r: any) => r.symbol },
             { k: "sl", h: "SLEEVE", l: true, r: (r: any) => r.sleeve, v: (r: any) => r.sleeve },
             { k: "q", h: "QTY", r: (r: any) => n(r.qty, 0), v: (r: any) => r.qty },
@@ -27,20 +27,17 @@ export default function PortPanel({ go }: { go: (s: Screen) => void }) {
             { k: "sec", h: "SECTOR", l: true, hideSm: true, r: (r: any) => r.sector },
           ]} />
         ) : <Empty>NO POSITIONS</Empty>}
-        <div className="mut pt-1">P&L IN POSITION CURRENCY (CA LINES IN CAD). WEIGHT = USD MARKET VALUE ÷ CONSOLIDATED EQUITY {usd(d.total)} (LIVE MARK; LAST RUN {usd(d.runTotal)}). R = PRICE FROM THE LAST RUN (NO LIVE QUOTE).</div>
+        <div className="mut pt-1">ALL POSITIONS ARE IN THE ALPACA PAPER ACCOUNT, IN USD. WEIGHT = MARKET VALUE ÷ EQUITY {usd(d.total)} (LIVE MARK; LAST RUN {usd(d.runTotal)}). R = PRICE FROM THE LAST RUN (NO LIVE QUOTE).</div>
       </Panel>
-      <Panel title="EXPOSURE BY SLEEVE" style={{ gridColumn: "span 4" }}><Exp rows={d.exposure.sleeve} /></Panel>
+      <Panel title="EXPOSURE BY COUNTRY" style={{ gridColumn: "span 4" }}><Exp rows={d.exposure.country} /></Panel>
       <Panel title="EXPOSURE BY SECTOR" style={{ gridColumn: "span 4" }}><Exp rows={d.exposure.sector} /></Panel>
       <Panel title="EXPOSURE BY ASSET TYPE" style={{ gridColumn: "span 4" }}><Exp rows={d.exposure.assetType} /></Panel>
       <Panel title="CASH" style={{ gridColumn: "span 4" }}>
-        <Kv k="US CASH (EX-RESERVED)" v={usd(d.cash.usUsd, 2)} />
-        <Kv k="RESERVED USD (CA SLEEVE)" v={usd(d.cash.reservedUsd, 2)} />
-        <Kv k="CA CASH" v={d.cash.caCad === null ? "—" : `C$${n(d.cash.caCad, 2)}`} />
-        <Kv k="TOTAL CASH (USD)" v={usd(d.cash.total, 2)} />
-        <Kv k="USDCAD" v={n(d.usdcad, 4)} />
-        <div className="mut pt-1">RESERVED USD STAYS IN ALPACA BUT IS NEVER SPENT ON US ORDERS: IT BACKS THE TSX SLEEVE.</div>
+        <Kv k="CASH (ALPACA, USD)" v={usd(d.cash.total, 2)} />
+        <Kv k="USDCAD (INFO)" v={n(d.usdcad, 4)} />
+        <div className="mut pt-1">THE WHOLE BOOK IS THE ALPACA PAPER ACCOUNT: NO RESERVE, NO CAD CASH (D-045).</div>
       </Panel>
-      <Panel title="FX TRANSFERS BETWEEN SLEEVES" style={{ gridColumn: "span 8" }}>
+      <Panel title="FX TRANSFERS (HISTORY: TSX SLEEVE RETIRED DEC 12, D-045)" style={{ gridColumn: "span 8" }}>
         {d.transfers.length ? (
           <Table rows={d.transfers} keyOf={(r: any, i) => `${r.ts}${i}`} cols={[
             { k: "t", h: "TIME ET", l: true, r: (r: any) => etStamp(r.ts) },
@@ -52,7 +49,7 @@ export default function PortPanel({ go }: { go: (s: Screen) => void }) {
             { k: "nb", h: "NORBERT ALT", r: (r: any) => usd(r.norbert, 2) },
             { k: "s", h: "RATE SRC", l: true, hideSm: true, r: (r: any) => <span className="mut">{r.source}</span> },
           ]} />
-        ) : <Empty>NO TRANSFERS YET (DAY 0 MOVES THE CA ALLOCATION)</Empty>}
+        ) : <Empty>NO TRANSFERS: THE WHOLE BOOK STAYS IN ALPACA</Empty>}
       </Panel>
     </div>
   );
