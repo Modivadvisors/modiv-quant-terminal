@@ -201,8 +201,15 @@ scoreboard:
     retired: 1.0
 
 risk:
+  # US shorting (D-044, Kai's 130/30 choice). Off = long-only everywhere. On: shorts only in the US
+  # sleeve, only in names Alpaca reports as easy to borrow, ≤ max_short_single each; US longs ≤ 130%,
+  # shorts ≤ 30% and net ≤ 100% of the US sleeve. The TSX sim stays long-only.
   allow_short_us: false
-  max_gross_per_sleeve: 1.00
+  max_long_us: 1.30
+  max_short_us: 0.30
+  max_net_us: 1.00
+  max_short_single: 0.05
+  max_gross_per_sleeve: 1.00    # long-only sleeves (CA always; US while shorting is off)
   max_single_stock: 0.15
   max_single_etf: 0.25
   max_sector: 0.30

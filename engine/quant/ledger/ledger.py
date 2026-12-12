@@ -140,14 +140,18 @@ class VirtualBook:
         return {s: q * float(prices.get(s, 0.0)) / v for s, q in self.qty.items() if v > 0 and q}
 
     def fill(self, symbol: str, qty: float, price: float, fee: float = 0.0) -> None:
-        """Apply a fill (qty > 0 buy, < 0 sell). Realized P&L on sells uses average cost."""
+        """Apply a fill (qty > 0 buy, < 0 sell). Works for longs and shorts (D-044): a fill that adds to
+        the position (same side) moves the average cost; one that reduces it realizes P&L against the
+        average cost (a short gains when it is bought back lower); crossing zero opens the rest at ``price``."""
         q0 = self.qty.get(symbol, 0.0)
-        if qty > 0:
-            c0 = self.avg_cost.get(symbol, 0.0)
-            self.avg_cost[symbol] = (q0 * c0 + qty * price) / (q0 + qty)
+        c0 = self.avg_cost.get(symbol, price)
+        if q0 == 0 or (q0 > 0) == (qty > 0):
+            self.avg_cost[symbol] = (abs(q0) * c0 + abs(qty) * price) / (abs(q0) + abs(qty))
         else:
-            sell = min(-qty, q0) if q0 > 0 else -qty
-            self.realized += sell * (price - self.avg_cost.get(symbol, price))
+            closed = min(abs(qty), abs(q0))
+            self.realized += closed * (price - c0) * (1 if q0 > 0 else -1)
+            if abs(qty) > abs(q0):
+                self.avg_cost[symbol] = price
         self.qty[symbol] = q0 + qty
         if abs(self.qty[symbol]) < 1e-9:
             self.qty.pop(symbol)

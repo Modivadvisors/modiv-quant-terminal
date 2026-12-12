@@ -95,7 +95,7 @@ def run_research(md: MarketData, cfg: dict, cm: CostModel, bars15: pd.DataFrame 
     # 1) base families ------------------------------------------------------------------------
     t = time.time()
     lab = mode == "lab"
-    for s in ([] if lab else base_strategies()):
+    for s in ([] if lab else base_strategies(cfg)):
         c = add_fixed(s, "base", s.family)
         if s.family == "inverse_vol":
             baseline = c

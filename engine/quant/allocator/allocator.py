@@ -65,7 +65,8 @@ class BookTargets:
 
 
 def book_targets(strategy_w: dict[str, float], strategy_targets: dict[str, dict[str, float]], meta: pd.DataFrame,
-                 risk_cfg: dict, sleeve_equity_usd: dict[str, float], total_equity_usd: float) -> BookTargets:
+                 risk_cfg: dict, sleeve_equity_usd: dict[str, float], total_equity_usd: float,
+                 shortable: set[str] | None = None) -> BookTargets:
     per: dict[str, dict[str, float]] = {}
     combined: dict[str, float] = {}
     for sid, ws in strategy_w.items():
@@ -73,13 +74,17 @@ def book_targets(strategy_w: dict[str, float], strategy_targets: dict[str, dict[
         per[sid] = {s: ws * float(v) for s, v in t.items() if v}
         for s, v in per[sid].items():
             combined[s] = combined.get(s, 0.0) + v
-    clipped, log = apply_limits(combined, meta, risk_cfg, sleeve_equity_usd, total_equity_usd)
+    clipped, log = apply_limits(combined, meta, risk_cfg, sleeve_equity_usd, total_equity_usd, shortable)
     for sid in per:
         for s in list(per[sid]):
-            before = combined.get(s, 0.0)
-            k = clipped.get(s, 0.0) / before if before > 0 else 0.0
-            per[sid][s] *= min(k, 1.0) if per[sid][s] > 0 else 0.0
-            if per[sid][s] <= 1e-12:
+            before, after = combined.get(s, 0.0), clipped.get(s, 0.0)
+            if abs(before) <= 1e-12:
+                continue  # strategies exactly offset each other here: nothing reaches the broker
+            # limits only shrink a symbol's net weight toward zero, so k is in [0, 1]; every strategy holding
+            # the symbol is scaled by it, long or short (a dropped short gives k = 0)
+            k = min(max(after / before, 0.0), 1.0)
+            per[sid][s] *= k
+            if abs(per[sid][s]) <= 1e-12:
                 per[sid].pop(s)
     return BookTargets(clipped, per, log)
 

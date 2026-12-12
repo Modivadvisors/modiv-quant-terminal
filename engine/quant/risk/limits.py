@@ -1,16 +1,21 @@
-"""Hard risk limits and kill switches (SPEC §9.1). Every limit is unit tested.
+"""Hard risk limits and kill switches (SPEC §9.1, D-044). Every limit is unit tested.
 
 ``apply_limits`` takes the allocator's book-level target weights (fraction of *consolidated* equity,
-by symbol) and returns clipped weights plus one ``Intervention`` per change. Order of operations:
+by symbol; negative = short) and returns clipped weights plus one ``Intervention`` per change:
 
-1. Long-only: negative weights → 0 (``allow_short_us: false``; shorts exist only in shadow books).
-2. Single-name caps: ≤ 15% of total equity per stock, ≤ 25% per ETF.
-3. Sector cap: ≤ 30% per sector across both countries (sector ETFs count toward their sector).
-   Broad-market, bond and currency ETFs are exempt (``risk.sector_cap_exempt``); they aren't sectors.
-4. Per-sleeve gross ≤ 100% of that sleeve's equity (no leverage), scaled down proportionally.
+1. Shorts. With ``allow_short_us: false`` every negative weight → 0 (long-only). With it on (D-044,
+   Kai's 130/30 choice): shorts only in the US sleeve (the TSX sim can't short) and only in symbols
+   Alpaca reports as shortable and easy to borrow (``shortable``; unknown → not allowed).
+2. Single-name caps: longs ≤ 15% of total equity per stock, ≤ 25% per ETF; shorts ≤ ``max_short_single``.
+3. Sector caps: longs ≤ 30% per sector and shorts ≤ 30% per sector, across both countries (sector ETFs
+   count toward their sector). Broad-market, bond and currency ETFs are exempt (``risk.sector_cap_exempt``).
+4. Sleeve exposure. CA: longs ≤ 100% of the CA sleeve (no leverage). US, long-only: longs ≤ 100%.
+   US with shorts: longs ≤ ``max_long_us`` (130%), shorts ≤ ``max_short_us`` (30%) and net (longs −
+   shorts) ≤ ``max_net_us`` (100%) of the US sleeve, so the extra longs are paid for by short proceeds.
 
-Kill switches (``KillSwitch.evaluate``): consolidated equity ≤ −3% on the day → flatten and halt until
-the next session; ≤ −7% on the week → halt until Kai sets ``TRADING_ENABLED`` back to true.
+Kill switches (``KillSwitch.evaluate``): consolidated equity ≤ −3% on the day → flatten (shorts are
+bought back) and halt until the next session; ≤ −7% on the week → halt until Kai sets
+``TRADING_ENABLED`` back to true.
 """
 
 from __future__ import annotations
@@ -33,16 +38,25 @@ class Intervention:
 
 
 def apply_limits(target: dict[str, float], meta: pd.DataFrame, risk_cfg: dict, sleeve_equity_usd: dict[str, float],
-                 total_equity_usd: float) -> tuple[dict[str, float], list[Intervention]]:
+                 total_equity_usd: float, shortable: set[str] | None = None) -> tuple[dict[str, float], list[Intervention]]:
     w = {s: float(v) for s, v in target.items() if v}
     log: list[Intervention] = []
+    shorts_on = bool(risk_cfg.get("allow_short_us", False))
 
-    # 1. long-only
-    if not risk_cfg.get("allow_short_us", False):
-        for s in list(w):
-            if w[s] < 0:
-                log.append(Intervention("long_only", s, w[s], 0.0, "short weights are not allowed with capital"))
-                w.pop(s)
+    # 1. shorts
+    for s in list(w):
+        if w[s] >= 0:
+            continue
+        why = None
+        if not shorts_on:
+            why = "short weights are not allowed with capital (long-only)"
+        elif _market(meta, s) != "US":
+            why = "shorting is US-only (the TSX simulator can't short)"
+        elif s not in (shortable or set()):
+            why = "not shortable / not easy to borrow at Alpaca"
+        if why:
+            log.append(Intervention("long_only" if not shorts_on else "short_not_allowed", s, w[s], 0.0, why))
+            w.pop(s)
 
     # 2. single-name caps
     for s in list(w):
@@ -51,35 +65,59 @@ def apply_limits(target: dict[str, float], meta: pd.DataFrame, risk_cfg: dict, s
         if w[s] > cap + 1e-12:
             log.append(Intervention("single_name_cap", s, w[s], cap, f"{at} cap {cap:.0%} of total equity"))
             w[s] = cap
+        scap = min(cap, risk_cfg.get("max_short_single", 0.05))
+        if w[s] < -scap - 1e-12:
+            log.append(Intervention("short_name_cap", s, w[s], -scap, f"short cap {scap:.0%} of total equity per name"))
+            w[s] = -scap
 
-    # 3. sector caps
+    # 3. sector caps (longs and shorts separately)
     exempt = set(risk_cfg.get("sector_cap_exempt", []))
-    by_sector: dict[str, list[str]] = {}
-    for s in w:
-        sec = meta.at[s, "sector"] if s in meta.index else "Unknown"
-        if sec not in exempt:
-            by_sector.setdefault(sec, []).append(s)
-    for sec, syms in by_sector.items():
-        tot = sum(w[s] for s in syms)
-        if tot > risk_cfg["max_sector"] + 1e-12:
-            k = risk_cfg["max_sector"] / tot
-            for s in syms:
-                log.append(Intervention("sector_cap", s, w[s], w[s] * k, f"{sec} at {tot:.1%} > {risk_cfg['max_sector']:.0%}"))
-                w[s] *= k
+    for sign, label in ((1, "long"), (-1, "short")):
+        by_sector: dict[str, list[str]] = {}
+        for s in w:
+            if w[s] * sign <= 0:
+                continue
+            sec = meta.at[s, "sector"] if s in meta.index else "Unknown"
+            if sec not in exempt:
+                by_sector.setdefault(sec, []).append(s)
+        for sec, syms in by_sector.items():
+            tot = sum(abs(w[s]) for s in syms)
+            if tot > risk_cfg["max_sector"] + 1e-12:
+                k = risk_cfg["max_sector"] / tot
+                for s in syms:
+                    log.append(Intervention("sector_cap", s, w[s], w[s] * k,
+                                            f"{sec} {label}s at {tot:.1%} > {risk_cfg['max_sector']:.0%}"))
+                    w[s] *= k
 
-    # 4. per-sleeve gross ≤ 100% of sleeve equity (weights are of total equity → convert)
+    # 4. sleeve exposure (weights are of total equity → dollars)
+    def scale(syms: list[str], k: float, rule: str, detail: str) -> None:
+        for s in syms:
+            log.append(Intervention(rule, s, w[s], w[s] * k, detail))
+            w[s] *= k
+
     for sleeve in ("US", "CA"):
-        syms = [s for s in w if _market(meta, s) == sleeve]
-        eq = sleeve_equity_usd.get(sleeve, 0.0)
-        dollars = sum(w[s] for s in syms) * total_equity_usd
-        limit = risk_cfg["max_gross_per_sleeve"] * max(eq, 0.0)
-        if syms and dollars > limit + 1e-6:
-            k = limit / dollars if dollars > 0 else 0.0
-            for s in syms:
-                log.append(Intervention("sleeve_gross", s, w[s], w[s] * k,
-                                        f"{sleeve} sleeve gross ${dollars:,.0f} > ${limit:,.0f} (no leverage)"))
-                w[s] *= k
-    return {s: v for s, v in w.items() if v > 1e-9}, log
+        eq = max(sleeve_equity_usd.get(sleeve, 0.0), 0.0)
+        longs = [s for s in w if _market(meta, s) == sleeve and w[s] > 0]
+        shorts = [s for s in w if _market(meta, s) == sleeve and w[s] < 0]
+        L = sum(w[s] for s in longs) * total_equity_usd
+        if sleeve == "US" and shorts_on:
+            S = -sum(w[s] for s in shorts) * total_equity_usd
+            s_lim = risk_cfg.get("max_short_us", 0.30) * eq
+            if shorts and S > s_lim + 1e-6:
+                scale(shorts, s_lim / S, "sleeve_short", f"US shorts ${S:,.0f} > ${s_lim:,.0f} "
+                                                         f"({risk_cfg.get('max_short_us', 0.30):.0%} of the sleeve)")
+                S = s_lim
+            l_lim = min(risk_cfg.get("max_long_us", 1.30) * eq, risk_cfg.get("max_net_us", 1.00) * eq + S)
+            if longs and L > l_lim + 1e-6:
+                scale(longs, l_lim / L if L > 0 else 0.0, "sleeve_long",
+                      f"US longs ${L:,.0f} > ${l_lim:,.0f} (≤ {risk_cfg.get('max_long_us', 1.30):.0%} gross long, "
+                      f"net ≤ {risk_cfg.get('max_net_us', 1.00):.0%} of the sleeve)")
+        else:
+            limit = risk_cfg["max_gross_per_sleeve"] * eq
+            if longs and L > limit + 1e-6:
+                scale(longs, limit / L if L > 0 else 0.0, "sleeve_gross",
+                      f"{sleeve} sleeve gross ${L:,.0f} > ${limit:,.0f} (no leverage)")
+    return {s: v for s, v in w.items() if abs(v) > 1e-9}, log
 
 
 def _market(meta: pd.DataFrame, s: str) -> str:

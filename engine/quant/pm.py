@@ -10,6 +10,8 @@ The PM agent checks in hourly during market hours and may write ``pm_actions`` r
   that strategy's universe, at most ``pm.max_add_weight`` per action and ``pm.max_add_total`` across all
   open adds, with a stop below the price. It ends at the stop, the target or ``expires_at`` (at most
   ``pm.max_add_days``); the strategy's own signal decides after that.
+  A negative weight is a short add (D-044): only for a long/short strategy that may short (US shorting on,
+  ``short_ok``), with the stop *above* the price and any target below it.
 
 Exits and skips only ever reduce risk. Adds are capped and stop-protected, and every hard limit
 (per-name and sector caps, buying power, the kill switch) still applies after them.
@@ -33,7 +35,8 @@ class PMPlan:
 
 
 def plan(actions: list[dict], capital_ids: set[str], universes: dict[str, set[str]], books: dict,
-         prices: dict[str, float], stale: set[str], cfg: dict, now: pd.Timestamp) -> PMPlan:
+         prices: dict[str, float], stale: set[str], cfg: dict, now: pd.Timestamp,
+         short_ok: set[str] | None = None) -> PMPlan:
     c = cfg.get("pm", {})
     out = PMPlan()
     add_total = 0.0
@@ -68,10 +71,14 @@ def plan(actions: list[dict], capital_ids: set[str], universes: dict[str, set[st
             continue
         w = float(a.get("weight") or 0)
         px = prices.get(sym)
-        if not 0 < w <= c.get("max_add_weight", 0.02):
-            upd(a, status="invalid", status_reason=f"weight {w:.2%} above the {c.get('max_add_weight', 0.02):.0%} cap")
+        short = w < 0
+        if short and sid not in (short_ok or set()):
+            upd(a, status="invalid", status_reason=f"{sid} may not short (long-only strategy, or US shorting is off)")
             continue
-        if add_total + w > c.get("max_add_total", 0.10) + 1e-12:
+        if not 0 < abs(w) <= c.get("max_add_weight", 0.02):
+            upd(a, status="invalid", status_reason=f"weight {w:.2%} outside the ±{c.get('max_add_weight', 0.02):.0%} cap")
+            continue
+        if add_total + abs(w) > c.get("max_add_total", 0.10) + 1e-12:
             upd(a, status="invalid", status_reason=f"PM adds would exceed {c.get('max_add_total', 0.10):.0%} of the book")
             continue
         if (pd.Timestamp(a["expires_at"]) - pd.Timestamp(a["created_at"])).days > c.get("max_add_days", 7):
@@ -80,22 +87,23 @@ def plan(actions: list[dict], capital_ids: set[str], universes: dict[str, set[st
         stop = float(a.get("stop_price") or 0)
         if px is None:
             continue
-        if not a.get("status_reason"):  # first run that sees it: the stop must start below the price
-            if not 0 < stop < px:
-                upd(a, status="invalid", status_reason="the stop must be below the current price")
+        if not a.get("status_reason"):  # first run that sees it: the stop must start on the losing side
+            if not (stop > px if short else 0 < stop < px):
+                upd(a, status="invalid",
+                    status_reason=f"the stop must be {'above' if short else 'below'} the current price")
                 continue
             upd(a, status_reason=f"accepted at {px:,.2f}")
         if sym not in stale:
             tgt = a.get("target_price")
-            if px <= stop:
+            if (px >= stop) if short else (px <= stop):
                 upd(a, status="done", status_reason=f"stop hit at {px:,.2f}")
                 out.exits[key] = f"PM add stopped out at {px:,.2f} (stop {stop:,.2f})"
                 continue
-            if tgt and px >= float(tgt):
+            if tgt and ((px <= float(tgt)) if short else (px >= float(tgt))):
                 upd(a, status="done", status_reason=f"target reached at {px:,.2f}")
                 out.exits[key] = f"PM add reached its target {float(tgt):,.2f}"
                 continue
-        add_total += w
+        add_total += abs(w)
         out.adds[key] = out.adds.get(key, 0.0) + w
         out.notes[key] = f"PM, acting on the approved strategy's logic: {a['reason']}"
     for k, why in out.exits.items():

@@ -11,6 +11,11 @@ Timing (all times America/New_York; NYSE and TSX share 09:30–16:00):
 
 US orders are marketable limits (last ± ``limit_buffer_bps``); ``opg``/``cls`` are plain market-on-open
 or market-on-close orders (the official auction is the price). Whole shares only.
+
+Shorts (D-044, Alpaca's rules in research/NOTES.md): Alpaca can't hold a long and a short in the same
+symbol and rejects an order that would go through zero, so a flip is split: this run closes the
+current position, the next run opens the other side. Sales that open or add to a short go in only as
+``day`` limit orders during the regular session (never ``opg``/``cls``).
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ import pandas as pd
 
 from quant.calendars import get_calendar
 from quant.execution.alpaca_broker import make_client_order_id, marketable_limit
+from quant.ledger.ledger import allocate_fill
 
 ET = "America/New_York"
 
@@ -120,14 +126,25 @@ class OrderIntent:
 
 
 def build_orders(netted: dict[str, dict], prices: dict[str, float], execution_of: dict[str, str], phase: Phase,
-                 broker: str, run_id: str, cfg: dict, blocked: set[str] | None = None) -> tuple[list[OrderIntent], list[str]]:
-    """One order per symbol. ``netted``: symbol → {"delta", "parts"} (from ``net_targets``)."""
+                 broker: str, run_id: str, cfg: dict, blocked: set[str] | None = None,
+                 held: dict[str, int] | None = None) -> tuple[list[OrderIntent], list[str]]:
+    """One order per symbol. ``netted``: symbol → {"delta", "parts"} (from ``net_targets``).
+    ``held``: the broker position per symbol including open orders (signed), for the short rules."""
     out, notes = [], []
     blocked = blocked or set()
+    held = held or {}
     for sym, e in sorted(netted.items()):
         d = int(e["delta"])
         if d == 0:
             continue
+        h = int(held.get(sym, 0))
+        parts = e["parts"]
+        if h and h + d and (h > 0) != (h + d > 0):
+            notes.append(f"{sym}: {h:+d} → {h + d:+d} would flip {'long to short' if h > 0 else 'short to long'}; "
+                         f"Alpaca needs two orders, so this run closes the {'long' if h > 0 else 'short'} first")
+            d = -h
+            parts = allocate_fill(parts, d)
+        opens_short = d < 0 and h + d < 0
         if sym in blocked:
             notes.append(f"{sym}: blocked (stale price), no order")
             continue
@@ -139,11 +156,13 @@ def build_orders(netted: dict[str, dict], prices: dict[str, float], execution_of
         if abs(d) * px < cfg["risk"]["min_order_usd"]:
             notes.append(f"{sym}: {side} {abs(d)} (${abs(d) * px:,.0f}) below the minimum order size, skipped")
             continue
-        parts = e["parts"]
         dom = max(parts, key=lambda k: abs(parts[k]))
         tif = tif_for(execution_of.get(dom, "open"), phase, side)
         if tif is None:
             notes.append(f"{sym}: outside the order window for {execution_of.get(dom, 'open')} strategies")
+            continue
+        if opens_short and tif != "day":
+            notes.append(f"{sym}: short sale waits for the regular session (day limit orders only)")
             continue
         tag = dom if len(parts) == 1 else "NET"
         limit = marketable_limit(px, side, cfg["alpaca"]["limit_buffer_bps"]) if tif == "day" else None

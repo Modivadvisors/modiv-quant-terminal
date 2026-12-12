@@ -1,7 +1,9 @@
 """Strategy base class and shared building blocks (SPEC §8).
 
 A strategy turns market data into **target weights of its own book** (date × symbol, each row
-summing to ≤ 1, long-only unless it is a shadow-only long/short strategy). Weights decided at
+summing to ≤ 1 in absolute value, long-only unless it is a long/short design). A long/short strategy
+holds capital only when US shorting is on and its universe is US-only (``apply_short_policy``, D-044);
+otherwise it is simulated in shadow only. Weights decided at
 close t are traded at t+1 by the backtester and by the live engine alike.
 
 Shared helpers:
@@ -39,7 +41,8 @@ class Strategy:
     expected_hold_days: int = 5
     origin: str = "base"  # base | optuna | genetic | walkforward
     parent_id: str | None = None
-    shadow_only: bool = False  # e.g. long/short pairs: simulated, never traded with capital
+    shadow_only: bool = False  # never traded with capital (e.g. long/short while shorting is off)
+    long_short: bool = False  # its signals may be negative (shorts)
     single_stock_short_horizon: bool = False  # subject to the earnings blackout
     rules_text: str = ""
 
@@ -81,7 +84,7 @@ class Strategy:
         keep = [c for c in w.columns if c in syms]
         out = pd.DataFrame(0.0, index=md.dates, columns=md.symbols)
         out[keep] = w[keep]
-        if not self.shadow_only:
+        if not (self.shadow_only or self.long_short):
             out = out.clip(lower=0.0)
         gross = out.abs().sum(axis=1)
         return out.div(gross.where(gross > 1.0, 1.0), axis=0)
@@ -91,7 +94,19 @@ class Strategy:
                 "universe": self.universe, "exit_rules": self.exit_rules, "timeframe": self.timeframe,
                 "execution": self.execution, "hypothesis": self.hypothesis, "origin": self.origin,
                 "parent_id": self.parent_id, "shadow_only": self.shadow_only, "rules": self.rules_text,
-                "expected_hold_days": self.expected_hold_days}
+                "expected_hold_days": self.expected_hold_days, "long_short": self.long_short}
+
+
+def apply_short_policy(s, cfg: dict | None, family_shadow_only: bool = False):
+    """Decide whether a strategy may hold capital (D-044). Long/short designs are shadow-only unless US
+    shorting is on (``risk.allow_short_us``) and every symbol they trade is US-listed (the TSX sim
+    can't short). Long-only strategies keep whatever their family says."""
+    if not getattr(s, "long_short", False):
+        s.shadow_only = bool(getattr(s, "shadow_only", False) or family_shadow_only)
+        return s
+    on = bool(((cfg or {}).get("risk") or {}).get("allow_short_us", False))
+    s.shadow_only = not (on and s.sleeves == {"US"})
+    return s
 
 
 # ----------------------------------------------------------------------------------------------

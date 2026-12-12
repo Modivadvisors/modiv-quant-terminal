@@ -99,6 +99,19 @@ class AlpacaBroker:
     def open_orders(self) -> list[dict]:
         return self._json("GET", "/v2/orders", params={"status": "open", "limit": 500})
 
+    def shortable(self, symbols: list[str]) -> set[str]:
+        """Symbols Alpaca will let us short now: tradable, shortable and easy to borrow (D-044; Alpaca
+        opens shorts only in easy-to-borrow names). Any error → not shortable (fail closed)."""
+        out = set()
+        for s in symbols:
+            try:
+                a = self._json("GET", f"/v2/assets/{s}")
+            except Exception:  # noqa: BLE001
+                continue
+            if a and a.get("tradable") and a.get("shortable") and a.get("easy_to_borrow"):
+                out.add(s)
+        return out
+
     def order_by_client_id(self, cid: str) -> dict | None:
         r = self._req("GET", "/v2/orders:by_client_order_id", params={"client_order_id": cid})
         if r.status_code == 404:

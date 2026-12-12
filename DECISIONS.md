@@ -320,3 +320,27 @@ Format: **D-NNN (date): decision.** Reason.
   - *Idea book:* the single-stock pitches of D-042, kept (Kai's choice).
   - *Compliance:* code and DB constraints. Agents only write rows; the engine executes them.
   - *Next:* shorting up to 130/30 (Kai's choice), after checking Alpaca's short-selling rules (D-044).
+- **D-044 (2026-12-11): US shorting, 130/30 (Kai's choice in D-043).** Built behind
+  `risk.allow_short_us` and switched on only after the tests and CI pass.
+  - *Scope:* US sleeve only. The TSX simulator stays long-only (it can't borrow). No options, no margin
+    borrowing beyond what short proceeds pay for.
+  - *Limits (code, `quant/risk/limits.py`, all unit tested):* each short ≤ 5% of the book
+    (`max_short_single`); shorts ≤ 30% per sector; US longs ≤ 130%, shorts ≤ 30% and net ≤ 100% of the
+    US sleeve, so the extra 30% of longs is paid for by short proceeds, not borrowed cash. The
+    reserved-USD guard on buys is unchanged (short proceeds count as cash once the short fills).
+  - *Alpaca rules (research/NOTES.md):* shorts only in names Alpaca marks shortable and easy to borrow,
+    checked every run (unknown → no short; a name that stops being easy to borrow is bought back).
+    Whole shares only. One order can't go from long to short, so a flip is split across two runs.
+    Short sales go in only as day limit orders in the regular session, never opening/closing-auction
+    orders (not verified for shorts, so not used).
+  - *Who may short:* long/short designs (`pairs_ls`, `pair_ls`) can now hold capital if all their
+    symbols are US-listed; mixed or Canadian ones stay shadow-only. They still need the board's 3-of-5
+    approval (`board.apply` refuses a design that can't hold capital). The PM may write a short `add`
+    (negative weight, |w| ≤ 2%, stop above the price) only for a strategy that may short. The idea book
+    stays long-only.
+  - *Books:* virtual books realize P&L on shorts correctly (cover below the entry = gain). Exposure in
+    the risk snapshot is gross (longs + |shorts|), with long and short US use reported separately.
+  - *Kill switch:* unchanged. Alpaca's close-all buys shorts back; the weekly/daily loss limits apply.
+  - *Costs:* Alpaca charges no borrow fee on easy-to-borrow names, and paper trading doesn't simulate
+    borrow fees, so backtests carry none. Margin interest isn't charged at 130/30, because the extra
+    longs are funded by short proceeds.

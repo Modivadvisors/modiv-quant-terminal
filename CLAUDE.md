@@ -36,8 +36,10 @@ section before working on a component. Log any deviation from the spec in `DECIS
 8. Simple and correct beats clever. Every dashboard number traces back to a DB row and a code formula.
 
 ## Scope
-- Trades: US stocks, US-listed ETFs, TSX stocks, Canadian ETFs. **Long-only, no leverage, no
-  margin.** No crypto, options, futures, or FX trading (these appear only as data and signal inputs).
+- Trades: US stocks, US-listed ETFs, TSX stocks, Canadian ETFs. Long-only, except US shorting at up
+  to 130/30 when `risk.allow_short_us` is on (D-044): easy-to-borrow names only, ≤ 5% each, US longs
+  ≤ 130%, shorts ≤ 30%, net ≤ 100% of the US sleeve. The TSX sleeve is always long-only. No margin
+  borrowing, no crypto, options, futures, or FX trading (these appear only as data and signal inputs).
 
 ## Architecture
 - **GitHub Actions** runs everything (trade every ~15 min in market hours; research nightly). Cron
@@ -58,7 +60,8 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Rebalance between sleeves at most weekly; each move pays the FX cost. CA weight stays in [0%, 40%].
 
 ## Hard risk limits (each one unit tested)
-- Gross exposure ≤ 100% per sleeve. Max 15% per stock, 25% per ETF, 30% per sector (both countries).
+- Gross long exposure ≤ 100% per sleeve; with US shorting on (D-044) the US sleeve is 130/30 (longs ≤ 130%,
+  shorts ≤ 30%, net ≤ 100%, ≤ 5% per short). Max 15% per stock, 25% per ETF, 30% per sector (both countries).
 - Daily −3% → flatten and halt until the next session. Weekly −7% → halt until `TRADING_ENABLED` is
   set back to true by Kai.
 - Earnings blackout for short-horizon single-stock strategies (on by default).

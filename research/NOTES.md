@@ -156,6 +156,24 @@ restricted to alpaca.markets domains (2026-12-10):
   myaccount.google.com/apppasswords. Python's `smtplib.SMTP_SSL` + `ssl.create_default_context()` is
   used (standard library).
 
+## Short selling at Alpaca (checked 2026-12-11, web search; docs.alpaca.markets is blocked from the
+build container, so these are from search summaries of Alpaca's docs, support pages and forum)
+- Margin and short selling need ≥ $2,000 equity; Reg T initial margin 50%; short maintenance margin is
+  the greater of $5.00/share or 30% for stocks at $5 or more (greater of $2.50/share or 100% below $5).
+  docs.alpaca.markets/us/docs/margin-and-short-selling
+- Alpaca opens shorts only in easy-to-borrow (ETB) names. The asset object (GET /v2/assets/{symbol})
+  has booleans `tradable`, `shortable`, `easy_to_borrow`, `marginable`, `fractionable`. Our check needs
+  all of tradable, shortable and easy_to_borrow.
+- ETB shorts carry $0 locate and borrow fees; paper trading doesn't simulate borrow fees ("coming soon")
+  or dividends. docs.alpaca.markets/us/docs/paper-trading, alpaca.markets/support/short-selling-fees
+- A sell with no position is read as a short sale; non-shortable names are rejected ("asset cannot be
+  sold short"). Fractional orders can't open or add to a short.
+- Alpaca won't hold a long and a short in the same symbol; a sell that would cross zero, or one blocked
+  by shares reserved for other open orders, can be rejected. So the engine closes first and opens the
+  other side in the next run. alpaca.markets/learn/how-to-fix-common-trading-api-errors-at-alpaca
+- Not verified: whether market-on-open/close (`opg`/`cls`) orders may open a short. The engine never
+  sends them for short sales.
+
 ## Verdict sources: real-world readiness (checked 2026-12-10, web search)
 
 These back §5 of the final verdict (`engine/quant/reports/final.py`, `SOURCES`). They describe the

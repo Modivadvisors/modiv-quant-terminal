@@ -35,7 +35,7 @@ holds capital. The PM supervises and can act intraday within compliance (`pm_act
 |---|---|---|
 | `exit` | Sell this strategy's position in a symbol now (take profit, cut a loser, the thesis broke) and keep it flat until `expires_at` | Only reduces risk. On `strategy_id = 'council'` it closes an idea-book position |
 | `skip` | Don't add to this strategy's position in the symbol until `expires_at` | Only reduces risk |
-| `add` | Act on an approved strategy's logic intraday, e.g. mean reversion is approved and a stock in its universe just fell 3σ | The strategy holds capital; the symbol is in its universe; ≤ 2% of the book each and ≤ 10% for all adds; a `stop_price` below the price; `expires_at` ≤ 7 days; optional `target_price`. Long only until shorting is enabled |
+| `add` | Act on an approved strategy's logic intraday, e.g. mean reversion is approved and a stock in its universe just fell 3σ | The strategy holds capital; the symbol is in its universe; ≤ 2% of the book each and ≤ 10% for all adds; a `stop_price` below the price; `expires_at` ≤ 7 days; optional `target_price`. A negative `weight` is a short add (D-044): only for a long/short strategy while US shorting is on, US easy-to-borrow names, with the stop *above* the price and any target below it |
 
 Every action needs a `reason` that cites the evidence and, for `add`, which rule of the approved
 strategy it follows. Default `expires_at`: the close of the next session.

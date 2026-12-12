@@ -435,7 +435,9 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
         try:
             unis = {k: set(strategies[k].symbols(md) if hasattr(strategies[k], "symbols") else strategies[k].universe)
                     for k in live}
-            pmp = pm_plan(pm_acts, set(live), unis, state.books, prices, stale, cfg, now)
+            short_ok = {k for k in live if getattr(strategies[k], "long_short", False)
+                        and not getattr(strategies[k], "shadow_only", False)} if cfg["risk"].get("allow_short_us") else set()
+            pmp = pm_plan(pm_acts, set(live), unis, state.books, prices, stale, cfg, now, short_ok)
             apply_to_signals(pmp, sig, sw)
             for (sid, sym), note in pmp.notes.items():
                 if sid in strategies:
@@ -466,7 +468,19 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
                 b.mark_out(prices)
                 b.shadow = False
     sleeve_eq = {"US": state.ledger.us_equity(equity), "CA": state.ledger.ca_equity_cad(ca_val) / usdcad}
-    bt = book_targets(sw, {k: sig[k] for k in live}, meta, cfg["risk"], sleeve_eq, total)
+    shortable: set[str] = set()
+    if cfg["risk"].get("allow_short_us"):  # D-044: shorts only in names Alpaca says are easy to borrow now
+        want_short = sorted({sym for k in live for sym, v in (sig.get(k) or {}).items()
+                             if v < 0 and _market_of(meta, sym) == "US"})
+        if want_short:
+            try:
+                shortable = set(deps.alpaca.shortable(want_short))
+            except Exception as exc:  # noqa: BLE001  (unknown borrow status → no shorts this run)
+                log.warn("risk", "Could not check which symbols are shortable; no shorts this run", error=str(exc))
+            for sym in want_short:
+                if sym not in shortable:
+                    log.info("risk", f"{sym}: not easy to borrow at Alpaca, no short")
+    bt = book_targets(sw, {k: sig[k] for k in live}, meta, cfg["risk"], sleeve_eq, total, shortable)
     for iv in bt.interventions:
         log.info("risk", f"{iv.rule}: {iv.symbol} {iv.before:.2%} → {iv.after:.2%}", **iv.row())
 
@@ -570,7 +584,8 @@ def apply_board_decisions(ctx: Ctx, status: dict) -> None:
         if not decs:
             return
         lim = cfg["validation"]["promotion"]["max_corr_with_live"]
-        st_rows, upd = board_apply(decs, status, cfg, now, lambda sid, holders: _bt_corr_ok(db, sid, holders, lim))
+        st_rows, upd = board_apply(decs, status, cfg, now, lambda sid, holders: _bt_corr_ok(db, sid, holders, lim),
+                                   lambda sid: _can_hold_capital(db, cfg, sid))
     except Exception as exc:  # noqa: BLE001  (board bookkeeping must never stop trading)
         log.error("board", "Board decisions could not be applied", error=str(exc))
         return
@@ -580,6 +595,17 @@ def apply_board_decisions(ctx: Ctx, status: dict) -> None:
                   {"strategy_id": r["strategy_id"]})
     for u in upd:
         db.update("board_decisions", {k: v for k, v in u.items() if k != "id"}, {"id": u["id"]})
+
+
+def _can_hold_capital(db, cfg: dict, sid: str) -> bool:
+    """False for a shadow-only design under today's config (e.g. long/short with shorting off)."""
+    rows = db.select("strategies", eq={"strategy_id": sid}, columns="spec", limit=1)
+    if not rows or not rows[0].get("spec"):
+        return True  # unknown spec: the later stages still refuse anything they can't build
+    try:
+        return not getattr(from_spec(rows[0]["spec"], cfg), "shadow_only", False)
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _bt_corr_ok(db, sid: str, holders: list[str], lim: float) -> bool:
@@ -783,10 +809,10 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
                 if sym in stale and t != c:
                     log.info("risk", f"{sid}: {sym} stale, holding {c}", strategy=sid)
                     t = c
-                if t > c and getattr(s, "single_stock_short_horizon", False) and cfg["risk"]["earnings_blackout"] \
+                if _opens(t, c) and getattr(s, "single_stock_short_horizon", False) and cfg["risk"]["earnings_blackout"] \
                         and in_earnings_blackout(sym, now.tz_convert("America/New_York").tz_localize(None), earn,
                                                  cfg["risk"]["earnings_blackout_days"], sleeve):
-                    log.info("risk", f"{sid}: {sym} in earnings blackout, no new buys", strategy=sid)
+                    log.info("risk", f"{sid}: {sym} in earnings blackout, no new positions", strategy=sid)
                     t = c
                 if t and c and abs(t - c) * prices.get(sym, 0) / fx < band * max(alloc, 1.0):
                     t = c  # inside the rebalance band
@@ -811,7 +837,15 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
         closing = last_day and ph[sleeve].cls_window
         execution_of = {sid: ("close" if closing else strategies[sid].execution) for sid in live}
         execution_of.update({sid: ("close" if closing else "intraday") for sid in winding})
-        orders, notes = build_orders(netted, prices, execution_of, ph[sleeve], broker_name, ctx.run_id, cfg, stale)
+        held: dict[str, int] = {}  # what the broker holds per symbol, open orders included (short rules)
+        for (_sid, sl), b in state.books.items():
+            if sl == sleeve and not b.shadow:
+                for k, q in b.qty.items():
+                    held[k] = held.get(k, 0) + int(round(q))
+        for p_ in pend[sleeve].values():
+            for k, q in p_.items():
+                held[k] = held.get(k, 0) + int(q)
+        orders, notes = build_orders(netted, prices, execution_of, ph[sleeve], broker_name, ctx.run_id, cfg, stale, held)
         if sleeve == "US":
             orders, n2 = enforce_buying_power(orders, state.ledger.us_buying_power(cash) - pend_buys["US"])
         else:
@@ -830,6 +864,11 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
                 record_fill(ctx, state, row, r.filled_qty, r.filled_avg_price, None, "alpaca", _slip(row, r.filled_avg_price))
             db.update("orders", {"status": r.status}, {"client_order_id": cid})
     return submitted
+
+
+def _opens(t: int, c: int) -> bool:
+    """True if moving from ``c`` to ``t`` shares opens or enlarges a position (long or short)."""
+    return (t > 0 and t > c) or (t < 0 and t < c)
 
 
 def submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad, total, exits=None):
@@ -873,6 +912,10 @@ def submit_one(ctx, deps, state, o, strategies, sig, regime, bt, sleeve, usdcad,
 
 def _rationale(s, o, d: int, w: float, regime: str, sleeve: str, exit_why: str | None = None) -> str:
     verb = "buy" if d > 0 else "sell"
+    if d > 0 and w < 0:
+        verb = "buy back (cover)"
+    elif d < 0 and w < 0:
+        verb = "sell short"
     hold = getattr(s, "expected_hold_days", None)
     tif = {"opg": "at the opening auction", "cls": "at the closing auction", "day": f"with a limit at {o.limit_price}"}[o.tif]
     if exit_why and d < 0:
@@ -950,7 +993,7 @@ def write_positions_equity(ctx, state, us_pos, equity, cash, ca_val, usdcad, pri
         db.insert("positions", rows)
     us_eq = state.ledger.us_equity(equity)
     ca_eq_cad = state.ledger.ca_equity_cad(ca_val)
-    gross_us = sum(float(p["market_value"]) for p in us_pos.values())
+    gross_us = sum(abs(float(p["market_value"])) for p in us_pos.values())  # longs + |shorts| (D-044)
     eq_rows = [
         {"ts": now, "scope": "total", "equity_usd": total, "equity_cad": total * usdcad, "cash": cash - state.ledger.reserved_usd
          + state.ledger.ca_cash_cad / usdcad, "exposure": (gross_us + ca_val / usdcad) / total if total else 0, "usdcad": usdcad},
@@ -989,7 +1032,7 @@ def write_risk(ctx, total, us_pos, state, prices, usdcad, md, us_eq) -> None:
         sec = meta.at[s, "sector"] if s in meta.index else "Unknown"
         sectors[sec] = sectors.get(sec, 0.0) + w
     exempt = set(cfg["risk"]["sector_cap_exempt"])
-    single = max([w / (cfg["risk"]["max_single_etf"] if meta.at[s, "asset_type"] == "etf" else cfg["risk"]["max_single_stock"])
+    single = max([abs(w) / (cfg["risk"]["max_single_etf"] if meta.at[s, "asset_type"] == "etf" else cfg["risk"]["max_single_stock"])
                   for s, w in exp.items() if s in meta.index] or [0.0])
     sect = max([w / cfg["risk"]["max_sector"] for k, w in sectors.items() if k not in exempt] or [0.0])
     # betas from daily panel returns of the current holdings (portfolio-weighted)
@@ -1010,9 +1053,13 @@ def write_risk(ctx, total, us_pos, state, prices, usdcad, md, us_eq) -> None:
     var95, cvar95 = var_cvar_hist(r) if len(r) >= 5 else (None, None)
     db.insert("risk_metrics", {"ts": ctx.now, "var_95": var95, "cvar_95": cvar95, "vol_ann": vol_ann(r) if len(r) >= 5 else None,
                                "beta_spy": beta_spy, "beta_xiu": beta_xiu, "max_dd": max_drawdown(r) if len(r) else 0.0,
-                               "gross_exposure": sum(exp.values()), "sector_exposure": sectors,
+                               "gross_exposure": sum(abs(v) for v in exp.values()), "sector_exposure": sectors,
                                "limit_utilization": {"single_name": single, "sector": sect,
-                                                     "gross_us": sum(float(p["market_value"]) for p in us_pos.values())
+                                                     "gross_us": sum(abs(float(p["market_value"])) for p in us_pos.values())
+                                                     / max(us_eq, 1),
+                                                     "long_us": sum(max(float(p["market_value"]), 0.0) for p in us_pos.values())
+                                                     / max(us_eq, 1),
+                                                     "short_us": -sum(min(float(p["market_value"]), 0.0) for p in us_pos.values())
                                                      / max(us_eq, 1)}})
 
 

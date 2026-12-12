@@ -24,6 +24,7 @@ from quant.features.primitives import FeatureStore
 from quant.features.regime import regime_labels
 from quant.strategies.base import (
     Strategy,
+    apply_short_policy,
     hold_between_rebalances,
     hold_from_rules,
     rebalance_mask,
@@ -277,9 +278,11 @@ def make_pairs(p, universe):
                                 f"monthly), buy the laggard once the spread is {p['entry_z']}σ stretched and exit as it closes back "
                                 f"to {p['exit_z']}σ or after {p['max_hold']} days. Rationale: substitutes share demand, costs and "
                                 "rate exposure, so a relative-price gap is more often flow or noise than news, and it tends to close."
-                                + (" Long/short version: shadow only (no shorting with capital)." if long_short else "")),
+                                + (" Long/short version: also shorts the leader, so it earns from the gap closing "
+                                   "whichever side moves. It trades with capital only when US shorting is on and "
+                                   "both legs are US-listed (D-044); otherwise shadow only." if long_short else "")),
                     exit_rules={"exit_z": p["exit_z"], "time_stop": p["max_hold"]}, expected_hold_days=10,
-                    shadow_only=long_short, single_stock_short_horizon=True)
+                    shadow_only=long_short, long_short=long_short, single_stock_short_horizon=True)
 
 
 # ---- 6. Overnight anomaly ---------------------------------------------------------------------
@@ -603,13 +606,12 @@ FAMILIES: dict[str, Family] = {
 }
 
 
-def base_strategies() -> list[Strategy]:
+def base_strategies(cfg: dict | None = None) -> list[Strategy]:
     out = []
     for fam in FAMILIES.values():
         for params, universe in fam.defaults:
             s = fam.make(dict(params), list(universe))
-            s.shadow_only = s.shadow_only or fam.shadow_only
-            out.append(s)
+            out.append(apply_short_policy(s, cfg, fam.shadow_only))
     return out
 
 

@@ -15,7 +15,8 @@ from quant.allocator.lifecycle import CAPITAL
 
 
 def apply(decisions: list[dict], status: dict[str, dict], cfg: dict, now: pd.Timestamp,
-          corr_ok: Callable[[str, list[str]], bool]) -> tuple[list[dict], list[dict]]:
+          corr_ok: Callable[[str, list[str]], bool],
+          can_hold_capital: Callable[[str], bool] | None = None) -> tuple[list[dict], list[dict]]:
     """Returns (strategy_status rows to upsert, board_decisions updates)."""
     p, a = cfg["pipeline"], cfg["allocator"]
     need = cfg.get("board", {}).get("min_votes", 3)
@@ -51,6 +52,11 @@ def apply(decisions: list[dict], status: dict[str, dict], cfg: dict, now: pd.Tim
             dec.append({"id": d["id"], "status": "invalid",
                         "status_reason": f"{sid} is {cur.get(sid) or 'unknown'}, not in shadow: it no longer passes "
                                          "the analysts' screen"})
+            continue
+        if can_hold_capital is not None and not can_hold_capital(sid):
+            dec.append({"id": d["id"], "status": "invalid",
+                        "status_reason": "shadow-only design: it shorts, and US shorting is off (or it trades "
+                                         "Canadian names, which can't be shorted)"})
             continue
         holders = [k for k, v in cur.items() if v in CAPITAL]
         age_days = (pd.Timestamp(now) - pd.Timestamp(d["created_at"])).days

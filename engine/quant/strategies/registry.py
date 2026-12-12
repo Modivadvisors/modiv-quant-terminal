@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 
-from quant.strategies.base import Strategy
+from quant.strategies.base import Strategy, apply_short_policy
 from quant.strategies.intraday import INTRADAY_FAMILIES, IntradayStrategy
 from quant.strategies.library import FAMILIES
 
@@ -44,7 +44,7 @@ def from_spec(spec: dict, cfg: dict):
     else:
         fam = FAMILIES[spec["family"]]
         s = fam.make(dict(spec["params"]), list(spec["universe"]))
-        s.shadow_only = s.shadow_only or fam.shadow_only
+        apply_short_policy(s, cfg, fam.shadow_only)
     s.origin = spec.get("origin", s.origin)
     s.parent_id = spec.get("parent_id", s.parent_id)
     if spec.get("walk_forward") and isinstance(s, Strategy):
