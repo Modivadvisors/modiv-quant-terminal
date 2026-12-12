@@ -365,7 +365,8 @@ def _cap(cfg, **kw):
 
 
 def test_long_only(cfg, meta):
-    w, log = apply_limits({"AAPL": -0.05, "SPY": 0.1}, meta, cfg["risk"], {"US": 70_000, "CA": 30_000}, 100_000)
+    w, log = apply_limits({"AAPL": -0.05, "SPY": 0.1}, meta, _cap(cfg, allow_short_us=False), {"US": 70_000, "CA": 30_000},
+                          100_000)
     assert "AAPL" not in w and log[0].rule == "long_only"
 
 
@@ -390,7 +391,7 @@ def test_sector_cap_spans_countries_and_exempts_broad_etfs(cfg, meta):
 
 def test_sleeve_gross_no_leverage(cfg, meta):
     tgt = {"SPY": 0.25, "TLT": 0.25, "JPM": 0.15, "XIU.TO": 0.25}
-    w, log = apply_limits(tgt, meta, cfg["risk"], {"US": 50_000, "CA": 30_000}, 100_000)
+    w, log = apply_limits(tgt, meta, _cap(cfg, allow_short_us=False), {"US": 50_000, "CA": 30_000}, 100_000)
     us = (w["SPY"] + w["TLT"] + w["JPM"]) * 100_000
     assert us == pytest.approx(50_000) and w["XIU.TO"] * 100_000 == pytest.approx(25_000)
     assert all(i.rule == "sleeve_gross" and i.symbol != "XIU.TO" for i in log)
@@ -634,7 +635,7 @@ def test_mark_out_closes_simulated_shares_keeping_pnl():
 
 # ---- registry, run ids, DB --------------------------------------------------------------------
 def test_registry_round_trip_keeps_ids(cfg):
-    for s in base_strategies():
+    for s in base_strategies(cfg):
         spec = json.loads(json.dumps(_jsonable(to_spec(s))))
         s2 = from_spec(spec, cfg)
         assert s2.id == s.id and s2.execution == s.execution and s2.shadow_only == s.shadow_only

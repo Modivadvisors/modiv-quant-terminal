@@ -80,7 +80,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Each strategy has `id, family, params, universe_filter, timeframe (1d|15m),
   generate_signals(), exit_rules, hypothesis` (the economic WHY in plain English).
 - Base families: trend/TSMOM, cross-sectional momentum, short-term mean reversion, pairs
-  (long-only; L/S runs in shadow only), intraday ORB/VWAP (US), overnight, calendar, low-vol,
+  (long-only; L/S may hold capital only for US-only pairs with shorting on, D-044), intraday ORB/VWAP (US), overnight, calendar, low-vol,
   Canada cross-asset (energy/WTI, banks/GoC curve, CAD regime, gold miners), regime overlay
   (RISK-ON/NEUTRAL/RISK-OFF scales exposure), inverse-vol baseline, LightGBM ranker.
 - Interlisted RY.TO vs RY×USDCAD is a **data-quality panel only**, not a strategy.

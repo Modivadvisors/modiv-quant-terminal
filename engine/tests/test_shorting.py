@@ -49,9 +49,9 @@ ALL_US = {"AAPL", "MSFT", "NVDA", "XLK", "SPY", "TLT", "JPM", "BAC"}
 
 
 # ---- hard limits ---------------------------------------------------------------------------------
-def test_shorts_off_by_default_and_long_only_then():
-    c = load_config()
-    assert c["risk"]["allow_short_us"] is False
+def test_long_only_when_shorting_is_off():
+    c = copy.deepcopy(load_config())
+    c["risk"]["allow_short_us"] = False
     w, log = apply_limits({"AAPL": -0.03}, pd.DataFrame(), c["risk"], {"US": 70_000}, 100_000, {"AAPL"})
     assert w == {} and log[0].rule == "long_only"
 
@@ -94,6 +94,9 @@ def test_130_30_sleeve_limits(cfg, meta):
     tgt2 = {s: -0.05 for s in ("AAPL", "MSFT", "NVDA", "JPM", "BAC")} | {"SPY": 0.25}
     w2, _ = apply_limits(tgt2, meta, cfg["risk"], {"US": 70_000}, 100_000, shortable=ALL_US)
     assert -sum(v for v in w2.values() if v < 0) * 100_000 == pytest.approx(21_000)
+    # no shorts: US longs still stop at 100% of the sleeve (no borrowing)
+    w3, log3 = apply_limits({"SPY": 0.25, "TLT": 0.25, "JPM": 0.15}, meta, cfg["risk"], {"US": 50_000}, 100_000)
+    assert sum(w3.values()) * 100_000 == pytest.approx(50_000) and {i.rule for i in log3} == {"sleeve_long"}
 
 
 def test_limits_hold_with_shorts_random(cfg, meta):
@@ -178,7 +181,8 @@ def test_fake_alpaca_follows_short_rules():
 
 # ---- strategies, PM and board --------------------------------------------------------------------
 def test_long_short_pairs_hold_capital_only_with_us_shorting(cfg):
-    off = load_config()
+    off = copy.deepcopy(load_config())
+    off["risk"]["allow_short_us"] = False
     fam = FAMILIES["pair_ls"]
     us = next(fam.make(dict(p), list(u)) for p, u in fam.defaults if all(not x.endswith(".TO") for x in u))
     ca = next(fam.make(dict(p), list(u)) for p, u in fam.defaults if all(x.endswith(".TO") for x in u))
@@ -216,8 +220,8 @@ def test_pm_short_adds(cfg):
     acts = [_act(1, "AAA", -0.02, 105.0, status_reason="accepted at 100.00")]
     p = pm.plan(acts, {"S"}, unis, {}, {"AAA": 106.0}, set(), cfg, now, short_ok={"S"})
     assert ("S", "AAA") in p.exits and p.updates[0]["status"] == "done"
-    # shorting off → no short adds at all
-    p = pm.plan([_act(1, "AAA", -0.02, 105.0)], {"S"}, unis, {}, px, set(), load_config(), now)
+    # shorting off → no short adds at all (the engine passes no short_ok set)
+    p = pm.plan([_act(1, "AAA", -0.02, 105.0)], {"S"}, unis, {}, px, set(), cfg, now)
     assert p.adds == {} and "may not short" in p.updates[0]["status_reason"]
 
 

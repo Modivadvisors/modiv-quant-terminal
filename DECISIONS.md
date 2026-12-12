@@ -321,7 +321,7 @@ Format: **D-NNN (date): decision.** Reason.
   - *Compliance:* code and DB constraints. Agents only write rows; the engine executes them.
   - *Next:* shorting up to 130/30 (Kai's choice), after checking Alpaca's short-selling rules (D-044).
 - **D-044 (2026-12-11): US shorting, 130/30 (Kai's choice in D-043).** Built behind
-  `risk.allow_short_us` and switched on only after the tests and CI pass.
+  `risk.allow_short_us`, pushed off (0f6e134), then switched on once the tests and CI passed.
   - *Scope:* US sleeve only. The TSX simulator stays long-only (it can't borrow). No options, no margin
     borrowing beyond what short proceeds pay for.
   - *Limits (code, `quant/risk/limits.py`, all unit tested):* each short ≤ 5% of the book
