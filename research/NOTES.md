@@ -174,6 +174,17 @@ build container, so these are from search summaries of Alpaca's docs, support pa
 - Not verified: whether market-on-open/close (`opg`/`cls`) orders may open a short. The engine never
   sends them for short sales.
 
+## Alpaca-tradable Canada (checked 2026-12-12, live `GET /v2/assets/{symbol}` on the paper API)
+- TSX symbols are not on Alpaca: `RY.TO`, `XIU.TO` and `XIU` return 404 ("asset not found"). So the
+  TSX sleeve can't be placed on Alpaca at all; D-045 retires it.
+- Tradable, shortable and easy to borrow (exchange in brackets): RY, TD, BMO, BNS, CM, MFC, SLF, BN, BAM,
+  ENB, TRP, CNQ, SU, CVE, CCJ, CNI, CP, WCN, GIB, NTR, AEM, WPM, FNV, B (Barrick), TECK, BCE, TU, RCI, FTS,
+  EMA, QSR, MGA (NYSE); SHOP, TRI, OTEX (Nasdaq); IMO (NYSE American); EWC, FLCA (NYSE Arca), BBCA (Cboe BZX).
+- Not usable: NA on Alpaca is Nano Labs, not National Bank; CSU is Capital Senior Living, not
+  Constellation; ATD isn't listed. These stay out.
+- A Canadian company's NYSE line is priced in USD: roughly the TSX price ÷ USDCAD, so a USD holder
+  carries the CAD move.
+
 ## Verdict sources: real-world readiness (checked 2026-12-10, web search)
 
 These back §5 of the final verdict (`engine/quant/reports/final.py`, `SOURCES`). They describe the

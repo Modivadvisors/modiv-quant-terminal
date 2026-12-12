@@ -4,7 +4,7 @@ Written twice each trading day: by the last trade run after the close (~16:07 ET
 even if research fails) and again by the nightly research run (~17:13 ET), which adds its research
 section and stage changes (D-040).
 
-Sections: TL;DR; book (total/US/CA, day and since-start P&L, FX); regime; every seated strategy with a
+Sections: TL;DR; book (the Alpaca account; US/CA sleeves only while the TSX sim is on, D-045); regime; every seated strategy with a
 plain-English summary and its P&L (today and since it started trading); every trade made today, real
 orders with their reason and shadow strategies' simulated fills; what to watch next session (calendar,
 scheduled events, checkpoints, strategies near a stage change or a risk-officer cut, halts); pipeline;
@@ -84,7 +84,10 @@ def strategy_pnl(db, sid: str, today) -> dict:
 def _book(db, cfg, today, m) -> list[str]:
     start_cap = cfg["capital"]["starting_usd"]
     out = ["## Book"]
-    for scope, label in (("total", "Total (USD)"), ("us", "US sleeve"), ("ca", "CA sleeve")):
+    tsx = bool(cfg["sleeves"].get("tsx_sim", False))
+    scopes = (("total", "Total (USD)"), ("us", "US sleeve"), ("ca", "CA sleeve")) if tsx else \
+        (("total", "Total (USD) = the Alpaca paper account"),)
+    for scope, label in scopes:
         df = _curve(db, scope)
         if df.empty:
             out.append(f"- {label}: no equity recorded yet")
@@ -100,7 +103,11 @@ def _book(db, cfg, today, m) -> list[str]:
             m["total_day_usd"], m["total_since_start_usd"] = last - prev_eq, last - first
         out.append(f"- {label}: {_fmt_usd(last)} | today {_pct(day)} | since start {_pct(since)}")
     tr = db.select("sleeve_transfers", order="ts.asc")
-    if tr:
+    if tr and not tsx:
+        fx_cost = sum(float(t["fx_cost"]) for t in tr)
+        out.append(f"- Since Dec 12 (D-045) the book is exactly the Alpaca paper account. The Dec 11 simulated TSX "
+                   f"sleeve was unwound on paper, including its {_fmt_usd(fx_cost)} simulated FX cost.")
+    elif tr:
         fx_cost = sum(float(t["fx_cost"]) for t in tr)
         nb = sum(float(t.get("norbert_cost_usd") or 0) for t in tr)
         m["fx_costs_usd"] = fx_cost
@@ -168,8 +175,9 @@ def _trades(db, today, strat, m) -> list[str]:
         why.setdefault(e["client_order_id"], []).append(e)
 
     out = ["## Trading: every trade today",
-           f"- Real (paper) orders: {len(orders)} ({sum(1 for o in orders if o['broker'] == 'alpaca')} Alpaca, "
-           f"{sum(1 for o in orders if o['broker'] == 'tsx_sim')} TSX sim); fills: {len(fills)}"]
+           f"- Real (paper) orders: {len(orders)} ({sum(1 for o in orders if o['broker'] == 'alpaca')} Alpaca"
+           + (f", {n_sim} TSX sim" if (n_sim := sum(1 for o in orders if o['broker'] == 'tsx_sim')) else "")
+           + f"); fills: {len(fills)}"]
     rej = [o for o in orders if o.get("status") == "rejected"]
     if rej:
         out.append(f"- Rejected: {len(rej)} ({', '.join(o['symbol'] for o in rej[:8])})")
@@ -293,7 +301,9 @@ def _watch(ctx, today, st, rows, regime, m) -> list[str]:
     if is_early_close("US", nxt_us):
         line += ", **early close at 1:00 pm ET**"
     out.append(line + ".")
-    if nxt_ca != nxt_us:
+    if not cfg["sleeves"].get("tsx_sim", False):
+        pass  # D-045: no TSX trading, so its calendar doesn't matter
+    elif nxt_ca != nxt_us:
         out.append(f"- TSX next opens {nxt_ca:%a %b %d}" + (" (closed when NYSE is open: CA sleeve idle)" if nxt_ca > nxt_us else "") + ".")
     elif is_early_close("CA", nxt_ca):
         out.append(f"- TSX closes early on {nxt_ca:%a %b %d}.")

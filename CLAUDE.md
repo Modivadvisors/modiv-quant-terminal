@@ -6,7 +6,8 @@ section before working on a component. Log any deviation from the spec in `DECIS
 ## What this is
 - A **paper-trading** quant experiment for Kai (Queen's Commerce, timezone America/Toronto) and an
   interview portfolio piece. Every number must be explainable; every trade carries a written reason.
-- **$100,000 USD** paper book (changed from the spec's $10k, see D-003): **US sleeve 70%** (Alpaca paper) / **CA sleeve 30%** (internal TSX sim).
+- **$100,000 USD** paper book (changed from the spec's $10k, see D-003), **entirely in the Alpaca paper account**:
+  the book is the Alpaca account (D-045). Only what Alpaca can trade; Canada through its NYSE/Nasdaq listings, in USD.
 - Day 0 research picks strategies; then a **continuous** paper test (Dec 11 onward, holiday pause
   Dec 19 – Jan 3, flat before it) with template checkpoint verdicts every week (D-033).
 - A separate project from AXIOM. Never touch AXIOM.
@@ -36,28 +37,27 @@ section before working on a component. Log any deviation from the spec in `DECIS
 8. Simple and correct beats clever. Every dashboard number traces back to a DB row and a code formula.
 
 ## Scope
-- Trades: US stocks, US-listed ETFs, TSX stocks, Canadian ETFs. Long-only, except US shorting at up
-  to 130/30 when `risk.allow_short_us` is on (D-044): easy-to-borrow names only, ≤ 5% each, US longs
-  ≤ 130%, shorts ≤ 30%, net ≤ 100% of the US sleeve. The TSX sleeve is always long-only. No margin
+- Trades only what Alpaca can trade (D-045): US stocks and ETFs, and Canadian companies / Canada ETFs
+  through their NYSE/Nasdaq listings (`ca_stock`, `ca_etf`). No TSX orders, no TSX sim. Long-only, except
+  shorting at up to 130/30 when `risk.allow_short_us` is on (D-044): easy-to-borrow names only, ≤ 5% each,
+  longs ≤ 130%, shorts ≤ 30%, net ≤ 100% of the book. No margin
   borrowing, no crypto, options, futures, or FX trading (these appear only as data and signal inputs).
 
 ## Architecture
 - **GitHub Actions** runs everything (trade every ~15 min in market hours; research nightly). Cron
   is in UTC, runs only on the default branch, and can lag. Avoid :00/:30. Decide on the last
   **completed** bar only, and tolerate 15 min of lag.
-- **Alpaca paper**: US orders, IEX data feed. **TSX sim**: CA fills on yfinance `.TO` quotes (store
-  quote_ts; delayed quotes get extra slippage and a "DELAYED" label on the dashboard).
+- **Alpaca paper**: every order, IEX data feed. The TSX sim (`quant/execution/tsx_sim_broker.py`) is retired
+  (D-045): `sleeves.tsx_sim: false`, and the config loader refuses a CA sleeve while it is off.
 - **Supabase Postgres** is the single source of truth. RLS is on and anon has no access. Only the
   service key reads or writes, server-side.
 - **Vercel** hosts only the Next.js dashboard (Hobby crons are once a day, so no trading there).
 - Data: Alpaca, yfinance, FRED, Bank of Canada Valet. History is cached as parquet in the Actions cache.
 
 ## Money and ledger
-- Day 0: "transfer" the CA allocation out of Alpaca and write a `sleeve_transfers` row (USD, USDCAD,
-  FX cost at default 1.5%, plus a Norbert's Gambit comparison at about 0.1%, and the CAD received).
-- That USD is **reserved** in Alpaca. Before every US order, a hard check stops it being spent.
-- Consolidated equity (USD) = Alpaca equity − reserved USD + TSX value (CAD) ÷ USDCAD.
-- Rebalance between sleeves at most weekly; each move pays the FX cost. CA weight stays in [0%, 40%].
+- Since D-045 there is no sleeve transfer and no reserve: consolidated equity = Alpaca equity. The
+  Dec 11 day-0 transfer (and its $450 simulated FX fee) is history, unwound on paper on Dec 12.
+- The sleeve/FX code (`SleeveLedger`, `sleeves`, `fx` in config) stays dormant while `tsx_sim` is off.
 
 ## Hard risk limits (each one unit tested)
 - Gross long exposure ≤ 100% per sleeve; with US shorting on (D-044) the US sleeve is 130/30 (longs ≤ 130%,
@@ -71,7 +71,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 ## Orders
 - US: marketable limit orders (last ± buffer bps); `opg`/`cls` for open/close strategies.
 - Idempotent client order ID: `{run_id}-{strategy}-{symbol}-{side}`. A rerun never double-orders.
-- TSX sim: limits fill only if the next observed price crosses them; market-style orders fill at the
+- (Retired, D-045) TSX sim: limits fill only if the next observed price crosses them; market-style orders fill at the
   next price ± slippage; open/close orders fill at the official price; whole fills only; record the
   source quote and its timestamp.
 - Reconcile at the start of every run. Alpaca is the truth for the US sleeve.
@@ -83,7 +83,6 @@ section before working on a component. Log any deviation from the spec in `DECIS
   (long-only; L/S may hold capital only for US-only pairs with shorting on, D-044), intraday ORB/VWAP (US), overnight, calendar, low-vol,
   Canada cross-asset (energy/WTI, banks/GoC curve, CAD regime, gold miners), regime overlay
   (RISK-ON/NEUTRAL/RISK-OFF scales exposure), inverse-vol baseline, LightGBM ranker.
-- Interlisted RY.TO vs RY×USDCAD is a **data-quality panel only**, not a strategy.
 - Variant generator: 40+ primitives, a grammar (ENTRY/EXIT/UNIVERSE/SIZING), Optuna plus a genetic
   search with a diversity penalty, an auto-written hypothesis for each variant, ≤300 variants per night.
   **Count every trial** (rejected ones too) toward the multiple-testing correction.
@@ -113,7 +112,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Per-strategy virtual sub-ledgers, netted into a single order per symbol per broker.
 
 ## Workflows
-- `trade.yml` at `7,22,37,52 14-20` + `7 21` UTC Mon–Fri, exits fast when NYSE and TSX are both closed, 10-min timeout.
+- `trade.yml` at `7,22,37,52 14-20` + `7 21` UTC Mon–Fri, exits fast when NYSE is closed, 10-min timeout.
 - `research.yml` 22:13 UTC Mon–Fri plus Sat 15:13 UTC (deep run), 120-min timeout.
 - `lab.yml` at :43 every 3 h (01–19 UTC), 75-min timeout, sharing research's concurrency group.
 - **Who starts runs (D-037):** Supabase `pg_cron` + `pg_net`, not GitHub. GitHub's `schedule:` fired
@@ -137,7 +136,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Terminal look: black #000, panels #0A0A0A, borders #2A2A2A, amber #FF9F1C, data #E8E8E8,
   muted #8A8A8A, up #00D26A, down #FF3B30, header bar #0B2E6B, F-keys #FFD400 with black text.
   Monospace, 11–12px, tabular numbers, uppercase labels. No rounded corners, shadows, gradients or emoji.
-- Command line `<GO>` with autocomplete and history, an F-key row, a ticker tape, NYSE/TSX status,
+- Command line `<GO>` with autocomplete and history, an F-key row, a ticker tape, NYSE status,
   and a status bar.
 - Panels: MAIN, MKT, `<TICKER> US|CN`, PORT, TRD, STRAT, BT, RISK, LOG, RPT, CFG, HELP.
 - Mobile (<768px): a single column, the command bar kept, tables scroll horizontally.

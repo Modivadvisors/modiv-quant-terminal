@@ -220,6 +220,10 @@ def sync_reference_data(ctx: Ctx, md) -> None:
                                "asset_type": u.get("asset_type"), "market": u.get("market"), "grp": u.get("group"),
                                "interlisted_pair": u.get("interlisted_pair"), "active": True, "updated_at": now}
                               for u in ctx.universe], "symbol")
+    keep = {u["symbol"] for u in ctx.universe}
+    for r in db.select("instruments"):  # dropped from universe.yaml (e.g. the TSX lines, D-045): inactive
+        if r["symbol"] not in keep and r.get("active"):
+            db.update("instruments", {"active": False, "updated_at": now}, {"symbol": r["symbol"]})
     from quant.config import load_events
 
     db.set_setting("config_snapshot", {"config": ctx.cfg, "universe": ctx.universe, "events": load_events(),

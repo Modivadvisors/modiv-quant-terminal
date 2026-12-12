@@ -133,12 +133,25 @@ def real_deps(ctx: Ctx, dry: bool) -> Deps:
 
 
 # ---- helpers ----------------------------------------------------------------------------------------
-def completed_panel(md: MarketData, now: pd.Timestamp) -> MarketData:
+def tsx_enabled(cfg: dict) -> bool:
+    """D-045 (Kai): trade only what Alpaca can trade. The TSX simulator and the CA sleeve stay off
+    unless ``sleeves.tsx_sim`` turns them back on; Canada is held through its NYSE listings."""
+    return bool(cfg["sleeves"].get("tsx_sim", False))
+
+
+def active_markets(cfg: dict) -> tuple[str, ...]:
+    return ("US", "CA") if tsx_enabled(cfg) else ("US",)
+
+
+NO_SESSION = Phase(None, False, False, False, False, False, False, True)
+
+
+def completed_panel(md: MarketData, now: pd.Timestamp, markets: tuple[str, ...] = ("US", "CA")) -> MarketData:
     """Drop bars that aren't complete yet: each market keeps rows up to its last completed session."""
-    lus, lca = last_completed_session("US", now), last_completed_session("CA", now)
-    cut = max(lus, lca)
+    last_by = {mkt: last_completed_session(mkt, now) for mkt in markets}
+    cut = max(last_by.values())
     m = md.until(cut)
-    for mkt, last in (("US", lus), ("CA", lca)):
+    for mkt, last in last_by.items():
         cols = [s for s in m.market(mkt)]
         late = m.dates > last
         if late.any() and cols:
@@ -242,7 +255,8 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     sessions in ``settings``; dry runs and tests may run on any session."""
     cfg, db, log, now = ctx.cfg, ctx.db, ctx.log, ctx.now
     meta = ctx.meta
-    ph = {"US": market_phase("US", now, cfg), "CA": market_phase("CA", now, cfg)}
+    markets = active_markets(cfg)
+    ph = {"US": market_phase("US", now, cfg), "CA": market_phase("CA", now, cfg) if "CA" in markets else NO_SESSION}
     lead = cfg["schedule"]["preopen_window_minutes"]
     window = any(p.is_session and (p.open_ or (p.pre_open and _minutes_to_open(m, now) <= lead)
                                    or (p.closed and _minutes_since_close(m, now) <= lead))  # final bookkeeping
@@ -289,8 +303,26 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
                      load_books(db), TSXSimBroker(build_cost_model(cfg, meta),
                                                   [SimOrder.from_row(r["state"]) for r in db.select("sim_orders")]))
 
+    if "CA" not in markets and (state.ledger.reserved_usd or state.ledger.ca_cash_cad or state.ca_pos
+                                or state.sim.open_orders()
+                                or any(b.qty or b.cash for (_, sl), b in state.books.items() if sl == "CA")):
+        # D-045: the simulated TSX sleeve is retired; the book is exactly the Alpaca paper account
+        log.event("WARN", "ledger", "TSX sleeve retired (D-045): reserve, CA cash, CA positions and CA books cleared; "
+                                    "the book is now the Alpaca account",
+                  {"reserved_usd": state.ledger.reserved_usd, "ca_cash_cad": state.ledger.ca_cash_cad,
+                   "ca_positions": state.ca_pos})
+        state.ledger.reserved_usd, state.ledger.ca_cash_cad = 0.0, 0.0
+        state.ca_pos.clear()
+        state.sim.cancel_all()
+        for k, b in list(state.books.items()):
+            if k[1] == "CA":
+                state.books[k] = VirtualBook(k[0], "CA", 0.0, shadow=b.shadow)
+
     # 2. Day-0 sleeve transfer ----------------------------------------------------------------------
-    if not st.get("ledger_initialized"):
+    if not st.get("ledger_initialized") and "CA" not in markets:
+        db.set_setting("ledger_initialized", True)
+        log.info("ledger", "No sleeve transfer: the whole book is the Alpaca paper account (D-045)")
+    elif not st.get("ledger_initialized"):
         usd = round(cfg["sleeves"]["ca_target"] * equity, 2)
         t = state.ledger.to_ca(usd, usdcad, cfg["fx"], ts=now)
         db.insert("sleeve_transfers", {**t.row(), "fx_source": fx_src, "run_id": ctx.run_id})
@@ -335,13 +367,13 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
 
     # 4. data + quotes ------------------------------------------------------------------------------
     md_full = deps.panel()
-    md = completed_panel(md_full, now)
+    md = completed_panel(md_full, now, markets)
     need = set()
     for s in strategies.values():
         need |= set(s.symbols(md)) if hasattr(s, "symbols") else set(s.universe)
     need |= {s for (sid, sl), b in state.books.items() for s in b.qty}
     us_pos = deps.alpaca.positions()
-    need |= set(us_pos) | set(state.ca_pos) | {"SPY", "XIU.TO"}
+    need |= set(us_pos) | set(state.ca_pos) | {"SPY", "EWC"}
     need |= {p["symbol"] for p in [*pitches, *pm_acts] if p.get("symbol") in meta.index}
     us_syms = sorted(s for s in need if _market_of(meta, s) == "US")
     ca_syms = sorted(s for s in need if _market_of(meta, s) == "CA")
@@ -420,6 +452,10 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
         except Exception as exc:
             log.error("strategy", f"Signal failed for {sid}", error=str(exc))
             sig[sid] = None
+    dropped = sorted({sym for w_ in sig.values() if w_ for sym in w_ if _market_of(meta, sym) not in markets})
+    if dropped:  # e.g. a TSX symbol in an old stored spec: Alpaca can't trade it (D-045)
+        log.warn("strategy", f"{len(dropped)} signals dropped: market not traded", symbols=dropped[:30])
+        sig = {sid: ({k: v for k, v in w_.items() if k not in dropped} if w_ is not None else None) for sid, w_ in sig.items()}
     db.insert("signals", [{"ts": now, "run_id": ctx.run_id, "strategy_id": sid, "symbol": sym, "value": w,
                            "target_weight": w, "status": status.get(sid, {}).get("status", "winding")}
                           for sid, w_ in sig.items() if w_ for sym, w in w_.items()])
@@ -999,9 +1035,10 @@ def write_positions_equity(ctx, state, us_pos, equity, cash, ca_val, usdcad, pri
          + state.ledger.ca_cash_cad / usdcad, "exposure": (gross_us + ca_val / usdcad) / total if total else 0, "usdcad": usdcad},
         {"ts": now, "scope": "us", "equity_usd": us_eq, "equity_cad": us_eq * usdcad, "cash": cash - state.ledger.reserved_usd,
          "exposure": gross_us / us_eq if us_eq else 0, "usdcad": usdcad},
-        {"ts": now, "scope": "ca", "equity_usd": ca_eq_cad / usdcad, "equity_cad": ca_eq_cad, "cash": state.ledger.ca_cash_cad,
-         "exposure": ca_val / ca_eq_cad if ca_eq_cad else 0, "usdcad": usdcad},
     ]
+    if tsx_enabled(ctx.cfg):
+        eq_rows.append({"ts": now, "scope": "ca", "equity_usd": ca_eq_cad / usdcad, "equity_cad": ca_eq_cad,
+                        "cash": state.ledger.ca_cash_cad, "exposure": ca_val / ca_eq_cad if ca_eq_cad else 0, "usdcad": usdcad})
     by_sid: dict[str, float] = {}
     for (sid, sleeve), b in state.books.items():
         v = b.value(prices)
@@ -1041,7 +1078,9 @@ def write_risk(ctx, total, us_pos, state, prices, usdcad, md, us_eq) -> None:
         rets = md.px("close").pct_change(fill_method=None).tail(126)
         port = sum(rets[s].fillna(0) * w for s, w in exp.items() if s in rets)
         if isinstance(port, pd.Series):
-            for name, b in (("SPY", "beta_spy"), ("XIU.TO", "beta_xiu")):
+            for name, b in (("SPY", "beta_spy"), ("EWC", "beta_xiu")):  # beta_xiu: Canada beta, vs EWC since D-045
+                if name not in rets:
+                    continue
                 x = rets[name].fillna(0)
                 val = float(port.cov(x) / x.var()) if x.var() > 0 else None
                 if b == "beta_spy":

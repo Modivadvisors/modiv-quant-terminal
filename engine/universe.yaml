@@ -1,8 +1,8 @@
 # Trading universe (SPEC §7.1). Verified on day 0 by jobs/research_run.py (universe check):
 # a symbol must still trade, have usable data and a price above $5 / C$5, or it is deactivated
 # with the reason logged. `exchange: US` covers NYSE/Nasdaq/NYSE Arca listings (all routed via Alpaca).
-# `symbol` is our internal id (TSX names keep the Yahoo `.TO` suffix so ids never collide with the
-# NYSE interlisted line, e.g. RY vs RY.TO). Spreads are measured from quotes, not stored here.
+# Only what Alpaca can trade is listed (D-045): Canada is held through its New York listings
+# (groups ca_stock / ca_etf, market US, USD). Spreads are measured from quotes, not stored here.
 instruments:
 - symbol: SPY
   yahoo: SPY
@@ -282,7 +282,7 @@ instruments:
   sector: Broad Canada
   asset_type: etf
   market: US
-  group: us_etf
+  group: ca_etf
   interlisted_pair: null
 - symbol: AAPL
   yahoo: AAPL
@@ -592,8 +592,8 @@ instruments:
   sector: Financials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: RY.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: TD
   yahoo: TD
   name: Toronto-Dominion Bank
@@ -602,8 +602,8 @@ instruments:
   sector: Financials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: TD.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: SHOP
   yahoo: SHOP
   name: Shopify
@@ -612,8 +612,8 @@ instruments:
   sector: Information Technology
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: SHOP.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: ENB
   yahoo: ENB
   name: Enbridge
@@ -622,8 +622,8 @@ instruments:
   sector: Energy
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: ENB.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: CNQ
   yahoo: CNQ
   name: Canadian Natural Resources
@@ -632,8 +632,8 @@ instruments:
   sector: Energy
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: CNQ.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: SU
   yahoo: SU
   name: Suncor Energy
@@ -642,8 +642,8 @@ instruments:
   sector: Energy
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: SU.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: CP
   yahoo: CP
   name: Canadian Pacific Kansas City
@@ -652,8 +652,8 @@ instruments:
   sector: Industrials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: CP.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: CNI
   yahoo: CNI
   name: Canadian National Railway
@@ -662,8 +662,8 @@ instruments:
   sector: Industrials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: CNR.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: BMO
   yahoo: BMO
   name: Bank of Montreal
@@ -672,8 +672,8 @@ instruments:
   sector: Financials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: BMO.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: BNS
   yahoo: BNS
   name: Bank of Nova Scotia
@@ -682,8 +682,8 @@ instruments:
   sector: Financials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: BNS.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: TRP
   yahoo: TRP
   name: TC Energy
@@ -692,8 +692,8 @@ instruments:
   sector: Energy
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: TRP.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: BN
   yahoo: BN
   name: Brookfield Corp
@@ -702,8 +702,8 @@ instruments:
   sector: Financials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: BN.TO
+  group: ca_stock
+  interlisted_pair: null
 - symbol: MFC
   yahoo: MFC
   name: Manulife Financial
@@ -712,446 +712,6 @@ instruments:
   sector: Financials
   asset_type: stock
   market: US
-  group: us_stock
-  interlisted_pair: MFC.TO
-- symbol: XIU.TO
-  yahoo: XIU.TO
-  name: iShares S&P/TSX 60
-  exchange: TSX
-  currency: CAD
-  sector: Broad Canada
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: XIC.TO
-  yahoo: XIC.TO
-  name: iShares S&P/TSX Capped Composite
-  exchange: TSX
-  currency: CAD
-  sector: Broad Canada
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: ZEB.TO
-  yahoo: ZEB.TO
-  name: BMO Equal Weight Banks
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: XFN.TO
-  yahoo: XFN.TO
-  name: iShares S&P/TSX Capped Financials
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: XEG.TO
-  yahoo: XEG.TO
-  name: iShares S&P/TSX Capped Energy
-  exchange: TSX
-  currency: CAD
-  sector: Energy
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: XGD.TO
-  yahoo: XGD.TO
-  name: iShares S&P/TSX Global Gold
-  exchange: TSX
-  currency: CAD
-  sector: Materials
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: XRE.TO
-  yahoo: XRE.TO
-  name: iShares S&P/TSX Capped REIT
-  exchange: TSX
-  currency: CAD
-  sector: Real Estate
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: ZAG.TO
-  yahoo: ZAG.TO
-  name: BMO Aggregate Bond
-  exchange: TSX
-  currency: CAD
-  sector: CA Bonds
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: ZCN.TO
-  yahoo: ZCN.TO
-  name: BMO S&P/TSX Capped Composite
-  exchange: TSX
-  currency: CAD
-  sector: Broad Canada
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: VFV.TO
-  yahoo: VFV.TO
-  name: Vanguard S&P 500 (CAD)
-  exchange: TSX
-  currency: CAD
-  sector: Broad US
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: HXT.TO
-  yahoo: HXT.TO
-  name: Global X S&P/TSX 60
-  exchange: TSX
-  currency: CAD
-  sector: Broad Canada
-  asset_type: etf
-  market: CA
-  group: ca_etf
-  interlisted_pair: null
-- symbol: RY.TO
-  yahoo: RY.TO
-  name: Royal Bank of Canada
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: RY
-- symbol: TD.TO
-  yahoo: TD.TO
-  name: Toronto-Dominion Bank
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: TD
-- symbol: BNS.TO
-  yahoo: BNS.TO
-  name: Bank of Nova Scotia
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: BNS
-- symbol: BMO.TO
-  yahoo: BMO.TO
-  name: Bank of Montreal
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: BMO
-- symbol: CM.TO
-  yahoo: CM.TO
-  name: CIBC
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: NA.TO
-  yahoo: NA.TO
-  name: National Bank of Canada
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: SHOP.TO
-  yahoo: SHOP.TO
-  name: Shopify
-  exchange: TSX
-  currency: CAD
-  sector: Information Technology
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: SHOP
-- symbol: CSU.TO
-  yahoo: CSU.TO
-  name: Constellation Software
-  exchange: TSX
-  currency: CAD
-  sector: Information Technology
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: ENB.TO
-  yahoo: ENB.TO
-  name: Enbridge
-  exchange: TSX
-  currency: CAD
-  sector: Energy
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: ENB
-- symbol: TRP.TO
-  yahoo: TRP.TO
-  name: TC Energy
-  exchange: TSX
-  currency: CAD
-  sector: Energy
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: TRP
-- symbol: CNQ.TO
-  yahoo: CNQ.TO
-  name: Canadian Natural Resources
-  exchange: TSX
-  currency: CAD
-  sector: Energy
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: CNQ
-- symbol: SU.TO
-  yahoo: SU.TO
-  name: Suncor Energy
-  exchange: TSX
-  currency: CAD
-  sector: Energy
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: SU
-- symbol: CVE.TO
-  yahoo: CVE.TO
-  name: Cenovus Energy
-  exchange: TSX
-  currency: CAD
-  sector: Energy
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: IMO.TO
-  yahoo: IMO.TO
-  name: Imperial Oil
-  exchange: TSX
-  currency: CAD
-  sector: Energy
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: CP.TO
-  yahoo: CP.TO
-  name: Canadian Pacific Kansas City
-  exchange: TSX
-  currency: CAD
-  sector: Industrials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: CP
-- symbol: CNR.TO
-  yahoo: CNR.TO
-  name: Canadian National Railway
-  exchange: TSX
-  currency: CAD
-  sector: Industrials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: CNI
-- symbol: ATD.TO
-  yahoo: ATD.TO
-  name: Alimentation Couche-Tard
-  exchange: TSX
-  currency: CAD
-  sector: Consumer Staples
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: WCN.TO
-  yahoo: WCN.TO
-  name: Waste Connections
-  exchange: TSX
-  currency: CAD
-  sector: Industrials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: NTR.TO
-  yahoo: NTR.TO
-  name: Nutrien
-  exchange: TSX
-  currency: CAD
-  sector: Materials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: BN.TO
-  yahoo: BN.TO
-  name: Brookfield Corp
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: BN
-- symbol: MFC.TO
-  yahoo: MFC.TO
-  name: Manulife Financial
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: MFC
-- symbol: SLF.TO
-  yahoo: SLF.TO
-  name: Sun Life Financial
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: GWO.TO
-  yahoo: GWO.TO
-  name: Great-West Lifeco
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: POW.TO
-  yahoo: POW.TO
-  name: Power Corp of Canada
-  exchange: TSX
-  currency: CAD
-  sector: Financials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: L.TO
-  yahoo: L.TO
-  name: Loblaw
-  exchange: TSX
-  currency: CAD
-  sector: Consumer Staples
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: DOL.TO
-  yahoo: DOL.TO
-  name: Dollarama
-  exchange: TSX
-  currency: CAD
-  sector: Consumer Discretionary
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: FTS.TO
-  yahoo: FTS.TO
-  name: Fortis
-  exchange: TSX
-  currency: CAD
-  sector: Utilities
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: EMA.TO
-  yahoo: EMA.TO
-  name: Emera
-  exchange: TSX
-  currency: CAD
-  sector: Utilities
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: AEM.TO
-  yahoo: AEM.TO
-  name: Agnico Eagle Mines
-  exchange: TSX
-  currency: CAD
-  sector: Materials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: WPM.TO
-  yahoo: WPM.TO
-  name: Wheaton Precious Metals
-  exchange: TSX
-  currency: CAD
-  sector: Materials
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: T.TO
-  yahoo: T.TO
-  name: TELUS
-  exchange: TSX
-  currency: CAD
-  sector: Communication Services
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: BCE.TO
-  yahoo: BCE.TO
-  name: BCE Inc
-  exchange: TSX
-  currency: CAD
-  sector: Communication Services
-  asset_type: stock
-  market: CA
-  group: ca_stock
-  interlisted_pair: null
-- symbol: GIB-A.TO
-  yahoo: GIB-A.TO
-  name: CGI Inc (Class A)
-  exchange: TSX
-  currency: CAD
-  sector: Information Technology
-  asset_type: stock
-  market: CA
   group: ca_stock
   interlisted_pair: null
 
@@ -1475,4 +1035,247 @@ instruments:
   asset_type: stock
   market: US
   group: us_stock
+  interlisted_pair: null
+
+# Canada through its New York listings (D-045): Canadian companies and Canada ETFs that Alpaca
+# trades, in USD. Checked on Alpaca paper (/v2/assets) on 2026-12-12: all tradable and easy to borrow.
+- symbol: CM
+  yahoo: CM
+  name: Canadian Imperial Bank of Commerce
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: SLF
+  yahoo: SLF
+  name: Sun Life Financial
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: BAM
+  yahoo: BAM
+  name: Brookfield Asset Management
+  exchange: US
+  currency: USD
+  sector: Financials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: CVE
+  yahoo: CVE
+  name: Cenovus Energy
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: IMO
+  yahoo: IMO
+  name: Imperial Oil
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: CCJ
+  yahoo: CCJ
+  name: Cameco
+  exchange: US
+  currency: USD
+  sector: Energy
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: WCN
+  yahoo: WCN
+  name: Waste Connections
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: TRI
+  yahoo: TRI
+  name: Thomson Reuters
+  exchange: US
+  currency: USD
+  sector: Industrials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: GIB
+  yahoo: GIB
+  name: CGI Inc
+  exchange: US
+  currency: USD
+  sector: Information Technology
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: NTR
+  yahoo: NTR
+  name: Nutrien
+  exchange: US
+  currency: USD
+  sector: Materials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: AEM
+  yahoo: AEM
+  name: Agnico Eagle Mines
+  exchange: US
+  currency: USD
+  sector: Materials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: WPM
+  yahoo: WPM
+  name: Wheaton Precious Metals
+  exchange: US
+  currency: USD
+  sector: Materials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: FNV
+  yahoo: FNV
+  name: Franco-Nevada
+  exchange: US
+  currency: USD
+  sector: Materials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: B
+  yahoo: B
+  name: Barrick Mining
+  exchange: US
+  currency: USD
+  sector: Materials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: TECK
+  yahoo: TECK
+  name: Teck Resources
+  exchange: US
+  currency: USD
+  sector: Materials
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: BCE
+  yahoo: BCE
+  name: BCE Inc
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: TU
+  yahoo: TU
+  name: TELUS
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: RCI
+  yahoo: RCI
+  name: Rogers Communications
+  exchange: US
+  currency: USD
+  sector: Communication Services
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: FTS
+  yahoo: FTS
+  name: Fortis
+  exchange: US
+  currency: USD
+  sector: Utilities
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: EMA
+  yahoo: EMA
+  name: Emera
+  exchange: US
+  currency: USD
+  sector: Utilities
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: QSR
+  yahoo: QSR
+  name: Restaurant Brands International
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: MGA
+  yahoo: MGA
+  name: Magna International
+  exchange: US
+  currency: USD
+  sector: Consumer Discretionary
+  asset_type: stock
+  market: US
+  group: ca_stock
+  interlisted_pair: null
+- symbol: FLCA
+  yahoo: FLCA
+  name: Franklin FTSE Canada
+  exchange: US
+  currency: USD
+  sector: Broad Canada
+  asset_type: etf
+  market: US
+  group: ca_etf
+  interlisted_pair: null
+- symbol: BBCA
+  yahoo: BBCA
+  name: JPMorgan BetaBuilders Canada
+  exchange: US
+  currency: USD
+  sector: Broad Canada
+  asset_type: etf
+  market: US
+  group: ca_etf
   interlisted_pair: null

@@ -74,7 +74,8 @@ class Strategy:
 
     @property
     def sleeves(self) -> set[str]:
-        return {"CA" if (u.startswith("ca_") or u.endswith(".TO") or u.endswith("@CA")) else "US" for u in self.universe}
+        # ca_stock / ca_etf are NYSE-listed Canadian names since D-045, so they sit in the US sleeve
+        return {"CA" if (u.endswith(".TO") or u.endswith("@CA")) else "US" for u in self.universe}
 
     def generate_signals(self, md: MarketData, store: FeatureStore | None = None) -> pd.DataFrame:
         store = store or FeatureStore(md)

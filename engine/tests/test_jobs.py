@@ -1,4 +1,4 @@
-"""Milestone 6: end-to-end trade runs (MemoryDB + FakeAlpaca + TSX sim + synthetic data), kill switch,
+"""Milestone 6: end-to-end trade runs (MemoryDB + FakeAlpaca + synthetic data; Alpaca-only since D-045), kill switch,
 research run storage/review and the daily report. No network."""
 
 from __future__ import annotations
@@ -100,55 +100,37 @@ def test_trade_run_end_to_end(panel):
     db, w = MemoryDB(), World(panel)
     s = _baseline()
     _seed_live(db, s)
-    ctx, out = _run(db, w, "2026-12-14 15:07")  # Monday 10:07 ET, both markets open
+    ctx, out = _run(db, w, "2026-12-14 15:07")  # Monday 10:07 ET, NYSE open
     assert out["status"] == "ok" and out["live"] == 1
 
-    # Day-0 transfer: 30% reserved in USD, CAD credited net of the 1.5% FX cost
-    tr = db.select("sleeve_transfers")
-    assert len(tr) == 1 and tr[0]["usd"] == pytest.approx(30_000) and tr[0]["cad"] == pytest.approx(29_550 * 1.40)
+    # D-045: no sleeve transfer and no TSX sim; the whole book is the Alpaca paper account
+    assert db.select("sleeve_transfers") == [] and db.get_setting("ledger_initialized") is True
     assert db.get_setting("first_run_checked")["equity"] == pytest.approx(100_000)
-
     orders = db.select("orders")
-    us = [o for o in orders if o["broker"] == "alpaca"]
-    ca = [o for o in orders if o["broker"] == "tsx_sim"]
-    assert us and ca and all(o["side"] == "buy" for o in orders)
+    assert orders and all(o["broker"] == "alpaca" for o in orders) and all(o["side"] == "buy" for o in orders)
     assert all(o["client_order_id"].startswith(ctx.run_id) for o in orders)
+    assert "EWC" in w.alpaca.pos  # Canada through its NYSE listing
     # every order carries a written reason
     expl = db.select("trade_explanations")
     assert {e["client_order_id"] for e in expl} == {o["client_order_id"] for o in orders}
     assert all(s.hypothesis in e["rationale_text"] for e in expl)
-    # US day orders filled through the fake broker; the reserved USD was never spent
-    assert all(o["status"] == "filled" for o in us)
-    acct = w.alpaca.account()
-    assert float(acct["cash"]) >= 30_000 - 1e-6
-    # one live strategy: ≤ 30% of the book (× regime scale), and no single ETF above 25%
+    assert all(o["status"] == "filled" for o in orders)
+    # the book is the Alpaca account, to the cent
     total = out["equity_usd"]
+    assert total == pytest.approx(float(w.alpaca.account()["equity"]), abs=0.01)
+    # one live strategy: ≤ 30% of the book (× regime scale), and no single ETF above 25%
     invested = sum(float(p["market_value"]) for p in w.alpaca.positions().values())
     assert invested <= 0.30 * total + 1
     eq = db.select("equity_curve")
-    assert {r["scope"] for r in eq} >= {"total", "us", "ca", f"strategy:{s.id}"}
-    # CA orders wait for the next observed TSX quote
-    assert all(o["status"] == "new" for o in ca)
+    assert {r["scope"] for r in eq} >= {"total", "us", f"strategy:{s.id}"} and "ca" not in {r["scope"] for r in eq}
     n_alpaca = len(w.alpaca.orders)
 
     # rerun of the same slot (GitHub re-run): same run id, nothing new submitted
     _run(db, w, "2026-12-14 15:12")
     assert len(w.alpaca.orders) == n_alpaca
-    assert len(db.select("sleeve_transfers")) == 1
-
-    # 15:22: the (16-min delayed) TSX quote is from 15:06, before the order, so nothing fills yet
-    _run(db, w, "2026-12-14 15:22")
-    assert all(o["status"] == "new" for o in db.select("orders") if o["broker"] == "tsx_sim")
-    # 15:37: the 15:21 quote is the first one after the order: CA fills; books reconcile to Alpaca
     _, out2 = _run(db, w, "2026-12-14 15:37")
-    ca_rows = [o for o in db.select("orders") if o["broker"] == "tsx_sim"]
-    assert all(o["status"] == "filled" for o in ca_rows)
-    fills = db.select("fills")
-    assert any(f["source"] == "tsx_sim:yfinance" and f["quote_ts"] for f in fills)
     led = db.get_setting("ledger")
-    assert led["reserved_usd"] == pytest.approx(30_000) and led["ca_cash_cad"] < 29_550 * 1.40
-    pos = db.get_setting("ca_positions")
-    assert pos and all(p["qty"] > 0 for p in pos.values())
+    assert led["reserved_usd"] == 0 and led["ca_cash_cad"] == 0 and not db.get_setting("ca_positions")
     books = {(r["strategy_id"], r["sleeve"]): r["state"] for r in db.select("virtual_books")}
     us_book = books[(s.id, "US")]["qty"]
     real = {k: float(v["qty"]) for k, v in w.alpaca.positions().items()}
@@ -158,12 +140,35 @@ def test_trade_run_end_to_end(panel):
     assert db.select("risk_metrics") and db.select("market_snapshots") and db.select("heartbeats")
 
 
+def test_retired_tsx_sleeve_is_cleared_so_the_book_matches_alpaca(panel):
+    """D-045: a ledger left over from the TSX days (reserve, CA cash, CA positions, CA books) is
+    cleared on the next run, so the reported book equals the Alpaca account."""
+    db, w = MemoryDB(), World(panel)
+    _seed_live(db, _baseline())
+    db.set_setting("first_run_checked", {"ts": "2026-12-11", "equity": 100_000})
+    db.set_setting("ledger_initialized", True)
+    db.set_setting("ledger", {"reserved_usd": 30_000.0, "ca_cash_cad": 35_849.86})
+    db.set_setting("ca_positions", {"XIU.TO": {"qty": 31.0, "avg_cost": 52.05}})
+    db.upsert("virtual_books", {"strategy_id": "old-ca", "sleeve": "CA", "updated_at": "2026-12-11",
+                                "state": {"strategy_id": "old-ca", "sleeve": "CA", "cash": -1613.6, "qty": {"XIU.TO": 31.0},
+                                          "avg_cost": {"XIU.TO": 52.05}, "realized": 0.0, "fees": 0.0, "shadow": False}},
+              "strategy_id,sleeve")
+    _, out = _run(db, w, "2026-12-14 15:07")
+    assert db.get_setting("ledger") == {"reserved_usd": 0.0, "ca_cash_cad": 0.0}
+    assert db.get_setting("ca_positions") == {}
+    ca = [r for r in db.select("virtual_books") if r["sleeve"] == "CA"]
+    assert ca and all(not r["state"]["qty"] and r["state"]["cash"] == 0 for r in ca)
+    assert out["equity_usd"] == pytest.approx(float(w.alpaca.account()["equity"]), abs=0.01)
+    assert any(e["category"] == "ledger" and "D-045" in e["message"] for e in db.select("events_log"))
+    assert not [o for o in db.select("orders") if o["broker"] == "tsx_sim"]
+
+
 def test_daily_kill_switch_flattens_and_halts_until_next_session(panel):
     db, w = MemoryDB(), World(panel)
     _seed_live(db, _baseline())
     _run(db, w, "2026-12-14 15:07")
     _run(db, w, "2026-12-14 15:37")
-    assert w.alpaca.pos and db.get_setting("ca_positions")
+    assert w.alpaca.pos
     # yesterday's close was 4% higher than today: a −4% day
     db.insert("equity_curve", {"ts": pd.Timestamp("2026-12-14 21:00", tz="UTC"), "scope": "total",
                                "equity_usd": 104_000.0})
@@ -173,8 +178,7 @@ def test_daily_kill_switch_flattens_and_halts_until_next_session(panel):
     assert hu == pd.Timestamp("2026-12-16 14:30", tz="UTC")
     assert db.get_setting("TRADING_ENABLED") is not False
     assert any(e["level"] == "CRITICAL" and e["category"] == "kill_switch" for e in db.select("events_log"))
-    kills = [o for o in db.select("orders") if o.get("strategy_tag") == "KILL"]
-    assert kills and all(o["side"] == "sell" for o in kills)
+    assert not [o for o in db.select("orders") if o["broker"] == "tsx_sim"]  # Alpaca-only (D-045)
     # later the same day: still halted, no new orders
     n = len(w.alpaca.orders)
     _run(db, w, "2026-12-15 16:07")
@@ -221,7 +225,7 @@ def test_research_run_stores_and_reviews(panel, monkeypatch):
     with_eq = {r["strategy_id"] for r in db.select("backtest_equity")}
     seated = {k for k, v in status.items() if v in ("live", "probation", "shadow")}
     assert seated and seated <= with_eq
-    assert len(db.select("instruments")) == 147 and db.select("macro_series")
+    assert len(db.select("instruments")) == 127 and db.select("macro_series")
     rpt = db.select("daily_reports")
     assert rpt and "DAILY REPORT" in rpt[0]["markdown"] and "Trials counted" in rpt[0]["markdown"]
     # the strategies research stored can be traded by the next trade run

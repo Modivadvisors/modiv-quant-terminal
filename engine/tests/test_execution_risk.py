@@ -87,7 +87,8 @@ def test_reserved_usd_guard_and_reverse_transfer(cfg):
 
 
 def test_sleeve_rebalance_is_weekly_bounded_and_thresholded(cfg):
-    sc = cfg["sleeves"]
+    # the TSX sleeve is off since D-045; the rule itself is still tested with the old 0-40% band
+    sc = {**cfg["sleeves"], "ca_min": 0.0, "ca_max": 0.40}
     assert sleeve_rebalance_amount(0.30, 0.31, 100_000, sc, None) == 0.0  # inside threshold
     assert sleeve_rebalance_amount(0.30, 0.90, 100_000, sc, None) == pytest.approx((sc["ca_max"] - 0.30) * 100_000)
     assert sleeve_rebalance_amount(0.30, -1.0, 100_000, sc, None) == pytest.approx((sc["ca_min"] - 0.30) * 100_000)

@@ -344,3 +344,37 @@ Format: **D-NNN (date): decision.** Reason.
   - *Costs:* Alpaca charges no borrow fee on easy-to-borrow names, and paper trading doesn't simulate
     borrow fees, so backtests carry none. Margin interest isn't charged at 130/30, because the extra
     longs are funded by short proceeds.
+- **D-045 (2026-12-12): Alpaca only. Retire the TSX simulator; Canada through its New York listings
+  (Kai).** Kai: "only trade things that Alpaca can trade or see. The paper trading account is meant for
+  me to see actual changes in the money." His choices: keep Canada through NYSE listings, and make the
+  book match the Alpaca account exactly. This replaces the SPEC's 70/30 US/CA split and the TSX sim.
+  - *Checked on Alpaca paper (`GET /v2/assets/{symbol}`, 2026-12-12):* TSX symbols (RY.TO, XIU.TO, XIU)
+    return 404, so Alpaca can't trade them. 35 Canadian companies on NYSE/Nasdaq/NYSE American and 3
+    Canada ETFs are tradable and easy to borrow; they are listed in research/NOTES.md.
+  - *Universe:* all `.TO` lines removed (44). The Canadian names are `ca_stock` and the Canada ETFs
+    (EWC, FLCA, BBCA) are `ca_etf`. Every instrument is `market: US`, in USD. Research marks instruments
+    that are no longer in universe.yaml inactive in the DB.
+  - *Strategies:* the Canada families keep their logic on the US lines. Energy: CNQ/SU/CVE/IMO. Banks:
+    RY/TD/BMO/BNS/CM in place of ZEB. Gold: AEM/WPM/FNV/B. The broad Canada benchmark is EWC (in place of
+    XIU) in the CAD regime, overnight, calendar and vol-target families, the regime vote (renamed
+    `canada_below_200`) and `bench_trend(mkt=CA)`.
+    - The CA pair basket uses the US tickers: CNR→CNI and T→TU. CM/NA is dropped (NA isn't on a US
+      exchange).
+    - The TSX sector-ETF variants are dropped. Canadian names are measured against EWC in `sector_rel`.
+    - Old stored specs with `.TO` symbols still rebuild, but their signals are dropped before sizing.
+    - Hypotheses note that NYSE-listed Canadian names carry the CAD move in USD.
+  - *Engine:* `sleeves.tsx_sim: false`, `us_target 1.0`, `ca_target 0`. The config loader refuses a CA
+    target while the sim is off. The trade run treats the TSX as having no session, makes no sleeve
+    transfer, and clears any reserve, CAD cash, CA positions and CA virtual books it still finds, with a
+    WARN event. The book (equity_curve `total`) is the Alpaca equity, and no `ca` scope is written. The
+    TSX sim code stays in the repo, but nothing can reach it while `tsx_sim` is off.
+  - *Live baseline:* inverse_vol-a645d1f6 (with XIU.TO and ZAG.TO) is retired. inverse_vol-bb83de4f
+    (SPY/IEF/GLD/EFA/EWC/TLT) takes its place as live baseline, with the old US virtual book (its US
+    shares) moved to it. This is the same rule as before, re-listed, not a new promotion, so it doesn't
+    go to the board.
+  - *Books reset (DB, 2026-12-12):* the simulated XIU.TO/ZAG.TO holdings were closed on paper and the
+    $30,000 reserve released. The $450 simulated FX fee and the CAD P&L were written off, so the book
+    equals Alpaca equity from the next run. The Dec 11 history (sleeve_transfers, CA orders and fills)
+    is kept, with an events_log note.
+  - *Reports and dashboard:* the benchmark is 70/30 SPY/EWC (USD). The SLEEVES panel became ACCOUNT, the
+    TSX status badge is gone, PORT shows exposure by country, and the reports drop the CA sleeve lines.

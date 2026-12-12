@@ -42,12 +42,12 @@ from quant.strategies.base import (
     rebalance_mask,
     size_positions,
 )
-from quant.strategies.library import CA_ENERGY, CA_EXPORTERS, CA_SECTORS, US_SECTORS
+from quant.strategies.library import CA_BANKS, CA_ENERGY, CA_EXPORTERS, US_SECTORS
 from quant.validation.metrics import sharpe
 
 UNIVERSES: dict[str, list[str]] = {
     "us_etf": ["us_etf"], "us_stock": ["us_stock"], "ca_etf": ["ca_etf"], "ca_stock": ["ca_stock"],
-    "us_sectors": US_SECTORS, "ca_sectors": CA_SECTORS, "ca_energy": CA_ENERGY, "ca_exporters": CA_EXPORTERS,
+    "us_sectors": US_SECTORS, "ca_banks": CA_BANKS, "ca_energy": CA_ENERGY, "ca_exporters": CA_EXPORTERS,
 }
 Z_THRESH = [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5]
 TIME_STOPS = [None, 3, 5, 10, 20, 40]

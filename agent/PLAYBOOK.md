@@ -83,7 +83,7 @@ can (§4):
 - Reconciliation warnings.
 
 **3. The PM's day report** (for the board). Cover:
-- P&L: book, sleeves, each strategy, the idea book.
+- P&L: the book (= the Alpaca paper account, D-045), each strategy, the idea book.
 - Every trade and why.
 - Every `pm_actions` row today and its outcome.
 - The hourly and midday logs.
@@ -159,7 +159,7 @@ account, to himself).
 - **A malfunction that could hurt the book:** set TRADING_ENABLED to false and email Kai at once.
 
 ## Never
-- Never place or cancel orders yourself, and never call Alpaca or the TSX simulator. The only trading
+- Never place or cancel orders yourself, and never call Alpaca. The only trading
   paths are approved `board_decisions` / `council_pitches` rows and `pm_actions`, all executed by the
   engine under compliance.
 - Never add a live-money path or change the paper-endpoint guard. Never raise risk limits, the idea

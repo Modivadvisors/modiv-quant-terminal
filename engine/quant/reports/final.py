@@ -127,29 +127,28 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
         m[f"{name}_pnl"] = last - first
     L += ["| Book | Start (USD) | End (USD) | P&L | Return |", "|---|---:|---:|---:|---:|"]
     L += [f"| {lab} | {_usd(a)} | {_usd(b)} | {_usd(b - a)} | {_pct(b / a - 1)} |" for lab, a, b in rows]
-    L += ["", "The total starts from the $100,000 paper deposit, so it includes the Day-0 FX cost of funding the CA "
-          "sleeve; each sleeve starts from its first recorded value in the window.", ""]
+    L += ["", "The total starts from the $100,000 paper deposit. On Dec 11 it included a simulated TSX sleeve and its "
+          "FX cost; from Dec 12 (D-045) the book is exactly the Alpaca paper account.", ""]
 
     snap = _frame(db.select("market_snapshots", gte={"ts": start}, order="ts.asc"))
     snap = snap[snap["ts"] <= end] if len(snap) else snap
     bench = {}
     if len(snap):
         t0, t1 = tot["ts"].iloc[0], tot["ts"].iloc[-1]
-        fx0 = float(tot["usdcad"].iloc[0]) if pd.notna(tot["usdcad"].iloc[0]) else usdcad
-        for sym in ("SPY", "XIU.TO", "IEF"):
+        for sym in ("SPY", "EWC", "IEF"):  # EWC: MSCI Canada on NYSE Arca, in USD (was XIU.TO before D-045)
             a, _ = _px_at(snap, sym, t0, after=True)
             b, _ = _px_at(snap, sym, t1, after=False)
             if a and b:
-                bench[sym] = b / a - 1 if sym != "XIU.TO" else (b / usdcad) / (a / fx0) - 1
-        if "SPY" in bench and "XIU.TO" in bench:
-            bench["70/30 SPY/XIU (USD)"] = 0.7 * bench["SPY"] + 0.3 * bench["XIU.TO"]
+                bench[sym] = b / a - 1
+        if "SPY" in bench and "EWC" in bench:
+            bench["70/30 SPY/EWC"] = 0.7 * bench["SPY"] + 0.3 * bench["EWC"]
         if "SPY" in bench and "IEF" in bench:
             bench["60/40 SPY/IEF"] = 0.6 * bench["SPY"] + 0.4 * bench["IEF"]
     m["benchmarks"] = bench
     if bench:
         L += ["| Benchmark (same window, buy and hold) | Return | Book minus benchmark |", "|---|---:|---:|"]
         for k, v in bench.items():
-            L.append(f"| {k.replace('XIU.TO', 'XIU (in USD)')} | {_pct(v)} | {_pct(m['total_ret'] - v)} |")
+            L.append(f"| {k} | {_pct(v)} | {_pct(m['total_ret'] - v)} |")
         L.append("")
 
     daily = tot.assign(d=tot["ts"].dt.tz_convert(ET).dt.date).groupby("d")["equity_usd"].last()
@@ -308,17 +307,17 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
         ("Live sample ≥ 60 sessions", 15, 0, f"have {n_days}"),
         ("Strategies passed strict validation (not only the baseline)", 15, 15 if validated else 0,
          f"{len(validated)} validated strategy(ies) held capital"),
-        ("Beat the 70/30 benchmark this week", 5, 5 if bench.get("70/30 SPY/XIU (USD)") is not None
-         and m["total_ret"] > bench["70/30 SPY/XIU (USD)"] else 0, "one week is noise either way"),
+        ("Beat the 70/30 benchmark this week", 5, 5 if bench.get("70/30 SPY/EWC") is not None
+         and m["total_ret"] > bench["70/30 SPY/EWC"] else 0, "one week is noise either way"),
         ("Still profitable at 2× costs", 5, 5 if pnl_total - slip_cost - fees > 0 else 0, ""),
         ("Operations: ≥ 98% of trade runs completed", 10, 10 if ok_rate >= 0.98 else round(10 * ok_rate),
          f"{ok_rate:.0%} of {len(runs)} runs"),
         ("US sleeve has a legal automated route", 15, 10,
          "Alpaca live is not open to Canadian residents [1]; IBKR Canada's API restriction covers Canadian-exchange "
          "products only [2], so US listings via IBKR Canada are the route (account and setup not done)"),
-        ("CA sleeve has a legal automated route", 20, 0,
-         "IBKR Canada blocks API orders on Canadian marketplaces [2]; Questrade's API places orders for partner "
-         "developers only [3]. Alternatives: trade the interlisted names on US exchanges, or signal-only mode"),
+        ("Canada exposure has a legal automated route", 20, 13,
+         "since D-045 Canada is held through NYSE/Nasdaq listings, so it shares the US route (IBKR Canada for US "
+         "listings, account and setup not done); TSX orders by API stay blocked [2][3]"),
         ("Capacity: largest order < 1% of 20-day dollar volume at $100k", 10,
          10 if adv_ok and adv_ok[100_000] < 0.01 else 0,
          ", ".join(f"${k:,}: {v:.3%}" for k, v in adv_ok.items()) if adv_ok else "not measurable from this run"),

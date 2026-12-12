@@ -31,8 +31,7 @@ from quant.validation.walkforward import make_windows
 
 SYMS = ["SPY", "QQQ", "IWM", "HYG", "IEF", "TLT", "GLD", "EFA", "XLK", "XLF", "XLE", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB",
         "XLRE", "XLC", "SMH", "AAPL", "MSFT", "JPM", "XOM", "CVX", "KO", "PEP", "V", "MA", "BAC",
-        "XIU.TO", "ZEB.TO", "XFN.TO", "XEG.TO", "XGD.TO", "XRE.TO", "ZAG.TO", "RY.TO", "TD.TO", "BMO.TO", "BNS.TO",
-        "CNQ.TO", "SU.TO", "CVE.TO", "IMO.TO", "AEM.TO", "WPM.TO", "CP.TO", "CNR.TO", "NTR.TO"]
+        "EWC", "RY", "TD", "BMO", "BNS", "CM", "CNQ", "SU", "CVE", "IMO", "AEM", "WPM", "FNV", "B", "CP", "CNI", "NTR"]
 
 
 def real_meta_market(n_days: int = 760, seed: int = 11, start: str = "2016-01-04") -> MarketData:
@@ -109,9 +108,9 @@ def test_regime_labels_and_stress(rmd):
     assert set(lab.unique()) <= {"RISK-ON", "NEUTRAL", "RISK-OFF"}
     md2 = MarketData(rmd.open.copy(), rmd.high.copy(), rmd.low.copy(), rmd.close.copy(), rmd.volume.copy(),
                      rmd.close_raw.copy(), rmd.meta, rmd.aux.copy(), rmd.macro)
-    # crash the last 60 days: SPY and XIU fall 40%, VIX 45 and backwardated
+    # crash the last 60 days: SPY and Canada (EWC) fall 40%, VIX 45 and backwardated
     n = 60
-    for s in ("SPY", "XIU.TO", "HYG"):
+    for s in ("SPY", "EWC", "HYG"):
         md2.close.iloc[-n:, md2.close.columns.get_loc(s)] *= np.linspace(1, 0.6, n)
     md2.aux.iloc[-n:, md2.aux.columns.get_loc("^VIX")] = 45
     md2.aux.iloc[-n:, md2.aux.columns.get_loc("^VIX3M")] = 35
@@ -198,8 +197,9 @@ def test_strategy_ids_are_deterministic():
 def test_sleeves_and_shadow_flags():
     ls = FAMILIES["pairs_ls"].make({"entry_z": 2, "exit_z": 0.5, "max_hold": 20, "max_p": 0.05, "long_short": True},
                                    ["us_stock", "ca_stock"])
-    assert ls.shadow_only and ls.sleeves == {"US", "CA"}
-    assert FAMILIES["ca_energy_wti"].make({"n": 50}, ["XEG.TO"]).sleeves == {"CA"}
+    assert ls.shadow_only and ls.sleeves == {"US"}  # ca_stock = NYSE-listed Canadian names (D-045)
+    assert FAMILIES["ca_energy_wti"].make({"n": 50}, ["CNQ", "SU"]).sleeves == {"US"}
+    assert FAMILIES["ca_energy_wti"].make({"n": 50}, ["XEG.TO"]).sleeves == {"CA"}  # an old stored TSX spec
 
 
 def test_ml_ranker_is_causal_and_trains_walk_forward(rmd, cfg_m):

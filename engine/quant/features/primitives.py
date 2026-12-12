@@ -20,7 +20,7 @@ import pandas as pd
 
 from quant.data.panel import MarketData
 
-BENCH = {"US": "SPY", "CA": "XIU.TO"}
+BENCH = {"US": "SPY", "CA": "EWC"}  # Canada through its NYSE-listed ETF (D-045: Alpaca-only)
 
 
 @dataclass(frozen=True)
@@ -342,7 +342,7 @@ REGISTRY: list[Primitive] = [
     P("vix", vix_level, {}, "bounded", 12, 35, desc="VIX level", intuition=VOL),
     P("vix_term", vix_term, {}, "bounded", 0.8, 1.1, desc="VIX/VIX3M (>1 = backwardation/stress)", intuition=VOL),
     P("spy_trend", bench_trend, {"mkt": "US", "n": 200}, "flag", 0.5, 0.5, desc="SPY above its 200-day MA", intuition=MOM),
-    P("xiu_trend", bench_trend, {"mkt": "CA", "n": 200}, "flag", 0.5, 0.5, desc="XIU above its 200-day MA", intuition=MOM),
+    P("xiu_trend", bench_trend, {"mkt": "CA", "n": 200}, "flag", 0.5, 0.5, desc="Canada (EWC) above its 200-day MA", intuition=MOM),
     P("credit_trend", credit_trend, {"n": 50}, "z", desc="HYG/IEF vs its 50-day MA (credit appetite)", intuition=MACRO),
     P("regime", regime_score, {}, "bounded", -1, 1, desc="regime score (−1 risk-off … +1 risk-on)", intuition=MACRO),
     P("tom", turn_of_month, {}, "flag", 0.5, 0.5, desc="turn-of-month window", intuition=CAL),

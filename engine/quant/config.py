@@ -109,6 +109,10 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     cfg = _load_yaml(str(path or ENGINE_DIR / "config.yaml"))
     # Guard runs at config-load time too: the paper URL in config must itself be the paper URL.
     assert_paper_endpoint(cfg["alpaca"]["paper_base_url"])
+    sl = cfg.get("sleeves") or {}
+    if not sl.get("tsx_sim", False) and (float(sl.get("ca_target", 0)) or float(sl.get("ca_max", 0))):
+        # D-045: with the TSX simulator off, nothing may be moved out of the Alpaca account
+        raise ValueError("sleeves.ca_target and ca_max must be 0 while sleeves.tsx_sim is off (D-045)")
     return cfg
 
 

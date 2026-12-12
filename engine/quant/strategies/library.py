@@ -32,11 +32,13 @@ from quant.strategies.base import (
 )
 
 US_SECTORS = ["XLK", "XLF", "XLE", "XLV", "XLY", "XLP", "XLI", "XLU", "XLB", "XLRE", "XLC", "SMH"]
-CA_SECTORS = ["ZEB.TO", "XFN.TO", "XEG.TO", "XGD.TO", "XRE.TO"]
-CA_ENERGY = ["XEG.TO", "CNQ.TO", "SU.TO", "CVE.TO", "IMO.TO"]
-CA_EXPORTERS = ["CNQ.TO", "SU.TO", "CVE.TO", "IMO.TO", "NTR.TO", "CP.TO", "CNR.TO", "AEM.TO", "WPM.TO"]
-GOLD = ["XGD.TO", "AEM.TO", "WPM.TO"]
-PAIRS = [("RY.TO", "TD.TO"), ("BMO.TO", "BNS.TO"), ("CNQ.TO", "SU.TO"), ("CP.TO", "CNR.TO"),
+# Canada is traded only through its New York listings, in USD (D-045: Alpaca-only).
+CA_BANKS = ["RY", "TD", "BMO", "BNS", "CM"]
+CA_ENERGY = ["CNQ", "SU", "CVE", "IMO"]
+CA_EXPORTERS = ["CNQ", "SU", "CVE", "IMO", "NTR", "CP", "CNI", "AEM", "WPM"]
+GOLD = ["AEM", "WPM", "FNV", "B"]
+CA_BROAD = "EWC"  # iShares MSCI Canada (NYSE Arca)
+PAIRS = [("RY", "TD"), ("BMO", "BNS"), ("CNQ", "SU"), ("CP", "CNI"),
          ("XOM", "CVX"), ("KO", "PEP"), ("V", "MA"), ("JPM", "BAC"), ("HD", "WMT"), ("MRK", "ABBV")]
 # Themed pair baskets (D-038). Every pair is two close economic substitutes in the same currency:
 # same products, customers or rate exposure, so a widening price gap is more likely noise than news.
@@ -46,14 +48,13 @@ PAIR_BASKETS: dict[str, list[tuple[str, str]]] = {
     "us_industrial_energy": [("XOM", "CVX"), ("COP", "EOG"), ("UNP", "CSX"), ("UPS", "FDX"), ("CAT", "DE"),
                              ("LMT", "NOC"), ("ADP", "PAYX")],
     "us_consumer_other": [("HD", "LOW"), ("MCD", "YUM"), ("T", "VZ"), ("DUK", "SO"), ("MRK", "ABBV"), ("ABT", "MDT")],
-    "ca": [("RY.TO", "TD.TO"), ("BMO.TO", "BNS.TO"), ("CM.TO", "NA.TO"), ("CNQ.TO", "SU.TO"), ("CVE.TO", "IMO.TO"),
-           ("ENB.TO", "TRP.TO"), ("CP.TO", "CNR.TO"), ("MFC.TO", "SLF.TO"), ("T.TO", "BCE.TO"), ("FTS.TO", "EMA.TO"),
-           ("AEM.TO", "WPM.TO")],
+    "ca": [("RY", "TD"), ("BMO", "BNS"), ("CNQ", "SU"), ("CVE", "IMO"), ("ENB", "TRP"), ("CP", "CNI"), ("MFC", "SLF"),
+           ("TU", "BCE"), ("FTS", "EMA"), ("AEM", "WPM")],
     "etf": [("GLD", "SLV"), ("IEF", "TLT"), ("LQD", "HYG"), ("XLU", "XLRE"), ("XLE", "USO"), ("EFA", "EEM"),
             ("XLB", "XLI")],
 }
 ALL_PAIRS: list[tuple[str, str]] = [pr for b in PAIR_BASKETS.values() for pr in b]
-RISKPARITY = ["SPY", "IEF", "GLD", "EFA", "XIU.TO", "ZAG.TO", "TLT"]
+RISKPARITY = ["SPY", "IEF", "GLD", "EFA", CA_BROAD, "TLT"]
 
 
 @dataclass
@@ -289,7 +290,7 @@ def make_pairs(p, universe):
 def make_overnight(p, universe):
     def fn(md, st, s):
         cols = s.symbols(md)
-        w = pd.DataFrame(1.0 / len(cols), index=md.dates, columns=cols)
+        w = pd.DataFrame(1.0 / max(len(cols), 1), index=md.dates, columns=cols)
         if p.get("regime_filter"):
             w = w.mul(_not_risk_off(md), axis=0)
         return w
@@ -312,7 +313,7 @@ def make_calendar(p, universe):
             flag = F.pre_holiday(md, "US").iloc[:, 0]
         else:
             flag = F.december_window(md, 15).iloc[:, 0]
-        return pd.DataFrame(np.repeat(flag.to_numpy()[:, None] / len(cols), len(cols), axis=1), index=md.dates, columns=cols)
+        return pd.DataFrame(np.repeat(flag.to_numpy()[:, None] / max(len(cols), 1), len(cols), axis=1), index=md.dates, columns=cols)
     text = {"tom": "the last trading day of the month and the first three of the next",
             "pre_holiday": "the session before a market holiday",
             "december": "the second half of December"}[kind]
@@ -349,8 +350,8 @@ def make_ca_energy(p, universe):
         held = pd.DataFrame(np.repeat(on.to_numpy()[:, None], len(cols), axis=1), index=md.dates, columns=cols)
         return size_positions(held, md, "invvol", len(cols))
     return Strategy("ca_energy_wti", f"CA energy on WTI>{p['n']}DMA", p, universe, fn,
-                    hypothesis=(f"Hold Canadian energy names (XEG, CNQ, SU, CVE, IMO) only when WTI is above its {p['n']}-day average "
-                                "and the regime is not RISK-OFF. Rationale: TSX energy equities have high oil beta, so the commodity "
+                    hypothesis=(f"Hold Canadian energy names (CNQ, SU, CVE, IMO, NYSE listings) only when WTI is above its {p['n']}-day "
+                                "average and the regime is not RISK-OFF. Rationale: Canadian energy equities have high oil beta, so the commodity "
                                 "trend should lead them; stepping aside in oil downtrends cuts the worst drawdowns."),
                     exit_rules={"condition": "WTI trend turns negative"}, expected_hold_days=30)
 
@@ -363,9 +364,9 @@ def make_ca_banks(p, universe):
             return pd.DataFrame(0.0, index=md.dates, columns=cols)
         slope = (m["BOC_GOC_10Y"] - m["BOC_GOC_2Y"]).reindex(md.dates).ffill()
         on = slope > slope.rolling(p["n"], min_periods=p["n"] // 2).mean()
-        return pd.DataFrame(np.repeat(on.to_numpy(float)[:, None] / len(cols), len(cols), axis=1), index=md.dates, columns=cols)
+        return pd.DataFrame(np.repeat(on.to_numpy(float)[:, None] / max(len(cols), 1), len(cols), axis=1), index=md.dates, columns=cols)
     return Strategy("ca_banks_curve", f"CA banks on GoC steepening ({p['n']}d)", p, universe, fn,
-                    hypothesis=(f"Hold Canadian bank ETFs (ZEB) when the GoC 10y-2y slope is above its {p['n']}-day average. "
+                    hypothesis=(f"Hold the Big Five Canadian banks (NYSE listings) when the GoC 10y-2y slope is above its {p['n']}-day average. "
                                 "Rationale: banks borrow short and lend long, so a steepening curve widens net interest margins, "
                                 "which the market tends to price in with a lag."),
                     exit_rules={"condition": "curve slope falls below average"}, expected_hold_days=40)
@@ -379,13 +380,14 @@ def make_cad_regime(p, universe):
         w = pd.DataFrame(0.0, index=md.dates, columns=cols)
         if exporters:
             w[exporters] = np.repeat(((trend > 0).to_numpy(float) / len(exporters))[:, None], len(exporters), axis=1)
-        if "XIU.TO" in cols:
-            w["XIU.TO"] = (trend <= 0).astype(float)
+        if CA_BROAD in cols:
+            w[CA_BROAD] = (trend <= 0).astype(float)
         return w
     return Strategy("ca_cad_regime", f"CAD regime tilt ({p['n']}d)", p, universe, fn,
-                    hypothesis=(f"When USDCAD is above its {p['n']}-day average (CAD weakening), hold TSX exporters (energy, "
-                                "fertilizer, rails, gold); otherwise hold the broad XIU. Rationale: exporters earn USD and report in "
-                                "CAD, so a weaker loonie lifts their margins."),
+                    hypothesis=(f"When USDCAD is above its {p['n']}-day average (CAD weakening), hold Canadian exporters (energy, "
+                                "fertilizer, rails, gold); otherwise hold the broad EWC. Rationale: exporters earn USD and report in "
+                                "CAD, so a weaker loonie lifts their margins. Held through NYSE listings, so returns are in USD "
+                                "and carry the CAD move; research tests it on those USD prices."),
                     exit_rules={"condition": "USDCAD trend flips"}, expected_hold_days=30)
 
 
@@ -399,7 +401,7 @@ def make_gold_miners(p, universe):
         held = pd.DataFrame(np.repeat(g.to_numpy()[:, None], len(cols), axis=1), index=md.dates, columns=cols)
         return size_positions(held, md, "invvol", len(cols))
     return Strategy("ca_gold_miners", f"Gold miners on gold>{p['n']}DMA", p, universe, fn,
-                    hypothesis=(f"Hold XGD/AEM/WPM when gold is above its {p['n']}-day average"
+                    hypothesis=(f"Hold AEM/WPM/FNV/B when gold is above its {p['n']}-day average"
                                 + (" and US 10y yields are falling" if p.get("real_yield_filter", True) else "") +
                                 ". Rationale: miners are leveraged to the gold price (high operating leverage), and falling real "
                                 "yields lower the opportunity cost of holding gold."),
@@ -411,14 +413,14 @@ SECTOR_ETF = {
     "US": {"Information Technology": "XLK", "Financials": "XLF", "Energy": "XLE", "Health Care": "XLV",
            "Consumer Discretionary": "XLY", "Consumer Staples": "XLP", "Industrials": "XLI",
            "Communication Services": "XLC", "Materials": "XLB", "Utilities": "XLU", "Real Estate": "XLRE"},
-    "CA": {"Financials": "XFN.TO", "Energy": "XEG.TO", "Real Estate": "XRE.TO"},
 }
-CA_BROAD = "XIU.TO"
 
 
 def _sector_etf(md: MarketData, sym: str) -> str | None:
     mkt, sec = md.meta.at[sym, "market"], md.meta.at[sym, "sector"]
-    etf = SECTOR_ETF.get(mkt, {}).get(sec) or (CA_BROAD if mkt == "CA" else "SPY")
+    if str(md.meta.at[sym, "group"]).startswith("ca_"):  # Canadian names are measured against Canada (EWC)
+        return CA_BROAD if CA_BROAD in md.close.columns and CA_BROAD != sym else None
+    etf = SECTOR_ETF.get(mkt, {}).get(sec) or "SPY"
     return etf if etf in md.close.columns else None
 
 
@@ -539,7 +541,7 @@ FAMILIES: dict[str, Family] = {
                     [({"lookback": 252, "max_pos": 10}, ["us_etf"]), ({"lookback": 252, "max_pos": 6}, ["ca_etf"])],
                     {"lookback": [126, 189, 252], "max_pos": [5, 8, 10]}),
     "xs_momentum": Family("xs_momentum", make_xs_mom,
-                          [({"top_n": 3}, US_SECTORS), ({"top_n": 2}, CA_SECTORS), ({"top_n": 4}, US_SECTORS + CA_SECTORS)],
+                          [({"top_n": 3}, US_SECTORS), ({"top_n": 4}, US_SECTORS)],
                           {"top_n": [2, 3, 4, 5]}),
     "rsi2": Family("rsi2", make_rsi2,
                    [({"thr": 10, "max_hold": 5, "max_pos": 5}, ["us_etf"]), ({"thr": 10, "max_hold": 5, "max_pos": 8}, ["us_stock"]),
@@ -570,16 +572,16 @@ FAMILIES: dict[str, Family] = {
                         [a, b]) for a, b in ALL_PAIRS], {}, shadow_only=True),
     "overnight": Family("overnight", make_overnight,
                         [({"regime_filter": False}, ["SPY", "QQQ"]), ({"regime_filter": True}, ["SPY", "QQQ"]),
-                         ({"regime_filter": False}, ["XIU.TO"])], {}),
+                         ({"regime_filter": False}, [CA_BROAD])], {}),
     "calendar": Family("calendar", make_calendar,
-                       [({"kind": "tom"}, ["SPY"]), ({"kind": "tom"}, ["XIU.TO"]), ({"kind": "pre_holiday"}, ["SPY"]),
+                       [({"kind": "tom"}, ["SPY"]), ({"kind": "tom"}, [CA_BROAD]), ({"kind": "pre_holiday"}, ["SPY"]),
                         ({"kind": "december"}, ["SPY", "IWM"])], {}),
     "low_vol": Family("low_vol", make_lowvol, [({"n": 8, "lookback": 63}, ["us_stock"]), ({"n": 6, "lookback": 63}, ["ca_stock"])],
                       {"n": [5, 8, 10], "lookback": [21, 63, 126]}),
     "ca_energy_wti": Family("ca_energy_wti", make_ca_energy, [({"n": 50, "regime_filter": True}, CA_ENERGY)],
                             {"n": [20, 50, 100], "regime_filter": [True, False]}),
-    "ca_banks_curve": Family("ca_banks_curve", make_ca_banks, [({"n": 63}, ["ZEB.TO"])], {"n": [21, 63, 126]}),
-    "ca_cad_regime": Family("ca_cad_regime", make_cad_regime, [({"n": 50}, CA_EXPORTERS + ["XIU.TO"])], {"n": [20, 50, 100]}),
+    "ca_banks_curve": Family("ca_banks_curve", make_ca_banks, [({"n": 63}, CA_BANKS)], {"n": [21, 63, 126]}),
+    "ca_cad_regime": Family("ca_cad_regime", make_cad_regime, [({"n": 50}, CA_EXPORTERS + [CA_BROAD])], {"n": [20, 50, 100]}),
     "ca_gold_miners": Family("ca_gold_miners", make_gold_miners, [({"n": 50, "real_yield_filter": True}, GOLD)],
                              {"n": [20, 50, 100], "real_yield_filter": [True, False]}),
     "sector_rel": Family("sector_rel", make_sector_rel,
@@ -597,7 +599,7 @@ FAMILIES: dict[str, Family] = {
                             {"lookback": [63, 126, 189, 252]}),
     "vol_target": Family("vol_target", make_vol_target,
                          [({"target": 0.12, "lookback": 20}, ["SPY"]), ({"target": 0.15, "lookback": 20}, ["QQQ"]),
-                          ({"target": 0.10, "lookback": 20}, ["XIU.TO"])],
+                          ({"target": 0.10, "lookback": 20}, [CA_BROAD])],
                          {"target": [0.08, 0.10, 0.12, 0.15], "lookback": [10, 20, 63]}),
     "high52": Family("high52", make_high52,
                      [({"n": 10, "min_ratio": 0.9}, ["us_stock"]), ({"n": 6, "min_ratio": 0.9}, ["ca_stock"])],
@@ -613,16 +615,6 @@ def base_strategies(cfg: dict | None = None) -> list[Strategy]:
             s = fam.make(dict(params), list(universe))
             out.append(apply_short_policy(s, cfg, fam.shadow_only))
     return out
-
-
-def interlisted_gap(md: MarketData) -> pd.DataFrame:
-    """Research/data-quality panel only (NOT a strategy): TSX price vs NYSE price × USDCAD."""
-    fx = md.aux.get("CAD=X")
-    rows = {}
-    for ca, us in md.meta["interlisted_pair"].dropna().items():
-        if ca.endswith(".TO") and us in md.close_raw and ca in md.close_raw and fx is not None:
-            rows[ca] = md.close_raw[ca] / (md.close_raw[us] * fx) - 1
-    return pd.DataFrame(rows)
 
 
 _ = FeatureStore  # re-exported for type hints in callers

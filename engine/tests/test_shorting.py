@@ -185,10 +185,12 @@ def test_long_short_pairs_hold_capital_only_with_us_shorting(cfg):
     off["risk"]["allow_short_us"] = False
     fam = FAMILIES["pair_ls"]
     us = next(fam.make(dict(p), list(u)) for p, u in fam.defaults if all(not x.endswith(".TO") for x in u))
-    ca = next(fam.make(dict(p), list(u)) for p, u in fam.defaults if all(x.endswith(".TO") for x in u))
+    ca_us = fam.make({**dict(fam.defaults[0][0]), "pair": "RY/TD"}, ["RY", "TD"])  # Canada via NYSE (D-045)
+    tsx = fam.make({**dict(fam.defaults[0][0]), "pair": "RY.TO/TD.TO"}, ["RY.TO", "TD.TO"])  # an old stored TSX spec
     assert apply_short_policy(copy.copy(us), off).shadow_only
     assert not apply_short_policy(copy.copy(us), cfg).shadow_only
-    assert apply_short_policy(copy.copy(ca), cfg).shadow_only  # the TSX sim can't short
+    assert not apply_short_policy(copy.copy(ca_us), cfg).shadow_only
+    assert apply_short_policy(copy.copy(tsx), cfg).shadow_only  # never shorts outside Alpaca
     s2 = from_spec(to_spec(us), cfg)
     assert s2.id == us.id and s2.long_short and not s2.shadow_only
     assert from_spec(to_spec(us), off).shadow_only

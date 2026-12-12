@@ -18,15 +18,19 @@ alpaca:
   limit_buffer_bps: 15          # marketable limit = last ± 15 bps
 
 sleeves:
-  us_target: 0.70
-  ca_target: 0.30
+  # D-045 (Kai, 2026-12-12): trade only what Alpaca can trade, so the paper account shows the real
+  # money. The whole book is the Alpaca account; Canada is held through its NYSE/Nasdaq listings
+  # (ca_stock / ca_etf groups, in USD). The internal TSX simulator and the CA sleeve are off.
+  tsx_sim: false
+  us_target: 1.00
+  ca_target: 0.00
   ca_min: 0.00
-  ca_max: 0.40
+  ca_max: 0.00
   rebalance_min_days: 7         # sleeve rebalancing at most once a week
   rebalance_threshold: 0.05     # only move capital if the target differs by >5 pts
 
 fx:
-  cost_pct: 0.015               # retail bank/broker FX spread on sleeve transfers
+  cost_pct: 0.015               # retail bank/broker FX spread on sleeve transfers (unused while tsx_sim is off)
   norbert_gambit_pct: 0.001     # comparison: Norbert's Gambit spread
   norbert_gambit_commissions_usd: 9.90  # two legs at $4.95, for the verdict comparison
   source_priority: ["boc", "yfinance"]   # BoC Valet official rate first, CAD=X fallback

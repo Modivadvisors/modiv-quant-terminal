@@ -3,7 +3,7 @@
 Six transparent "stress votes", each 0 or 1:
 
 1. SPY below its 200-day MA
-2. XIU below its 200-day MA
+2. Canada (EWC, the NYSE-listed MSCI Canada ETF) below its 200-day MA
 3. VIX above ``vix_risk_off`` (25)
 4. VIX/VIX3M above 1 (term structure in backwardation: near-term fear > longer-term)
 5. SPY 20-day realized vol above ``realized_vol_risk_off`` (25% annualized)
@@ -47,7 +47,7 @@ def regime_components(md: MarketData, cfg: dict | None = None) -> pd.DataFrame:
         credit = nan
     comp = pd.DataFrame({
         "spy_below_200": below_ma("SPY"),
-        "xiu_below_200": below_ma("XIU.TO"),
+        "canada_below_200": below_ma("EWC"),  # was XIU.TO before D-045
         "vix_high": (vix > c["vix_risk_off"]).astype(float),
         "vix_backwardation": (vix / vix3m > c["vix_term_backwardation"]).astype(float),
         "rvol_high": (rv > c["realized_vol_risk_off"]).astype(float),
