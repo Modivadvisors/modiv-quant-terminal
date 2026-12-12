@@ -102,7 +102,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Store every backtest: params, metrics, equity, trades, rejection reason, trial number.
 
 ## Allocator
-- K ≤ 6 live strategies, inverse-vol weights, ≤ 30% of book each, scaled by regime.
+- K ≤ 12 strategies holding capital (live + probation; 6 until D-046), inverse-vol weights, ≤ 30% of book each, scaled by regime.
 - Pipeline roles (D-033), all deterministic: **lab** (genetic search every 3 h, skips tested genomes)
   → **shadow** ($0, simulated on live prices) → **probation** (25% weight, 20 sessions) → **live**.
   The **risk officer** runs every trade run and cuts on DD > min(10%, max(3%, 1.5× backtest DD)) or

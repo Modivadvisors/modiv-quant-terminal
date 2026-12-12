@@ -323,7 +323,7 @@ def test_select_live_respects_k_correlation_and_baseline(cfg_m):
     rng = np.random.default_rng(1)
     base = pd.Series(rng.normal(0.002, 0.006, len(idx)), index=idx)
     cands = []
-    for i in range(10):
+    for i in range(cfg_m["allocator"]["max_live"] + 4):
         r = base if i < 2 else pd.Series(rng.normal(0.002, 0.006, len(idx)), index=idx)
         c = _cand(f"c{i}", r, r, 100)
         c.result = {"passed": True, "dsr": 0.99 - i * 0.001, "oos_sharpe": 2.0, "pbo": 0.1, "oos_max_dd": 0.05}

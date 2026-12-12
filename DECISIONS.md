@@ -378,3 +378,10 @@ Format: **D-NNN (date): decision.** Reason.
     is kept, with an events_log note.
   - *Reports and dashboard:* the benchmark is 70/30 SPY/EWC (USD). The SLEEVES panel became ACCOUNT, the
     TSX status badge is gone, PORT shows exposure by country, and the reports drop the CA sleeve lines.
+- **D-046 (2026-12-12): up to 12 strategies may hold capital at once (Kai).** `allocator.max_live` goes
+  from 6 to 12 (SPEC §9 said K = 6, configurable). Counted as before: live plus probation, so a 13th
+  needs a free seat (the board's `board.apply` and research's day-0 pick both read this value).
+  Nothing else changes: each strategy is still capped at 30% of the book and weighted by inverse
+  volatility, then scaled by the regime, and every risk limit still applies. With 12 seats full each
+  gets about 8% of the book. The fund is fully used from 4 strategies on, so more strategies spread
+  the same money thinner (more diversification, smaller bets each); they don't add leverage.

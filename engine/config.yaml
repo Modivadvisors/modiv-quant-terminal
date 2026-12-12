@@ -148,7 +148,7 @@ generator:
   min_is_fitness: 0.3           # in-sample Sharpe (after diversity penalty) needed to enter the elite
 
 allocator:
-  max_live: 6
+  max_live: 12                  # strategies holding capital (live + probation); 6 until D-046 (Kai)
   max_weight_per_strategy: 0.30
   vol_lookback_days: 63
   regime_scale:                 # exposure multiplier by regime label
