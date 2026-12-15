@@ -403,3 +403,8 @@ Format: **D-NNN (date): decision.** Reason.
     OOS Sharpe 0.16 and −0.05), the same reason ORB/VWAP fail (gross Sharpe ≤ 0.4 eaten by ~1 round trip
     a day). They are expected to be rejected; they are added so research tests them nightly, not to lower
     any bar.
+  - *Shadow books follow the capital path's filters (bug fix, found by the board on Dec 14):* shadow
+    books re-sized every run from live prices with no rebalance band or minimum order, so two 52-week-high
+    shadows bought and sold 1 AAPL share back and forth all day, adding simulated costs a capital-holding
+    strategy wouldn't pay. `update_shadows` now skips changes inside `risk.rebalance_band` and below
+    `risk.min_order_usd`, as `make_and_submit` and `build_orders` do.

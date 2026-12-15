@@ -990,10 +990,18 @@ def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdca
             want = desired_now(ex, ph[sleeve], t, cur)
             if want is None:
                 continue
+            band, min_usd = cfg["risk"]["rebalance_band"], cfg["risk"]["min_order_usd"]
             for sym in set(want) | set(cur):
-                d = int(want.get(sym, 0)) - cur.get(sym, 0)
+                tq, cq = int(want.get(sym, 0)), cur.get(sym, 0)
+                d = tq - cq
                 if not d or sym in stale or sym not in prices:
                     continue
+                # the same filters as the capital path (make_and_submit / build_orders), so a shadow record
+                # doesn't churn single shares as prices move around a rounding boundary
+                if tq and cq and abs(d) * prices[sym] / fx < band * notional:
+                    continue  # inside the rebalance band
+                if abs(d) * prices[sym] / fx < min_usd:
+                    continue  # below the minimum order size
                 slip = float(cm.slippage_bps().get(sym, 8.0)) / 1e4
                 px = prices[sym] * (1 + slip if d > 0 else 1 - slip)
                 book.fill(sym, d, px)

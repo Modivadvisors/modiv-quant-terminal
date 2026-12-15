@@ -405,6 +405,12 @@ def test_shadow_fills_are_recorded(panel):
     rows = db.select("shadow_trades")
     assert rows and {r["strategy_id"] for r in rows} == {s.id}
     assert all(r["qty"] != 0 and r["price"] > 0 and r["currency"] in ("USD", "CAD") for r in rows)
+    # small price moves next run: the rebalance band and minimum order apply to shadow books too, so no
+    # single-share churn (as seen on AAPL on Dec 14)
+    w.last = {k: v * 1.02 for k, v in w.last.items()}
+    w.alpaca.prices.update({k: v for k, v in w.last.items() if not k.endswith(".TO")})
+    _run(db, w, "2026-12-14 15:22")
+    assert len(db.select("shadow_trades")) == len(rows)
 
 
 def test_final_verdict_after_five_sessions(panel):
