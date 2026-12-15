@@ -23,7 +23,13 @@ from quant.generator.generator import (
     random_genome,
 )
 from quant.strategies.base import hold_between_rebalances, hold_from_rules, rebalance_mask, size_positions
-from quant.strategies.intraday import IntradayStrategy, make_orb, session_positions
+from quant.strategies.intraday import (
+    INTRADAY_FAMILIES,
+    IntradayStrategy,
+    make_gap,
+    make_orb,
+    session_positions,
+)
 from quant.strategies.library import FAMILIES, base_strategies
 from quant.strategies.ml_ranker import make_ml_ranker
 from quant.validation.lookahead import check_no_lookahead
@@ -285,6 +291,48 @@ def test_orb_enters_after_breakout_and_flat_at_close():
     assert isinstance(s, IntradayStrategy)
     res = s.backtest(bars, None, None)
     assert res.n_trades == 1 and res.trades.iloc[0]["exit_px"] == c[-1]  # liquidated at the close
+
+
+@pytest.mark.parametrize("kind,p", [("gap", {"gap_min": 0.0, "flat_bar": 25}),
+                                    ("gap", {"gap_min": 0.0, "confirm": True, "flat_bar": 13}),
+                                    ("imom", {"thr": -1.0, "sig_bar": 1, "entry_bar": 20, "flat_bar": 25}),
+                                    ("imom", {"thr": -1.0, "sig_bar": 3, "entry_bar": 22, "flat_bar": 25})])
+def test_gap_and_imom_use_completed_bars_only(kind, p):
+    for seed in range(20):
+        o, h, lo, c, v, vw = _session(seed=seed)
+        full = session_positions(o, h, lo, c, v, vw, kind, p, True, 100.5)
+        assert full[0] == 0 and (full[p["flat_bar"]:] == 0).all()  # flat from the flat bar (15:45 ET)
+        for k in (0, 1, 3, 10, 21, 23):
+            cut = [np.r_[x[: k + 1], np.full(len(x) - k - 1, np.nan)] for x in (o, h, lo, c, v, vw)]
+            part = session_positions(*cut, kind, p, True, 100.5)
+            assert part[k + 1] == full[k + 1] and (part[: k + 1] == full[: k + 1]).all()
+
+
+def test_gap_fade_and_intraday_momentum_rules():
+    n = 26
+    c = np.r_[98.6, np.linspace(98.7, 99.5, n - 1)]
+    o = np.r_[98.5, c[:-1]]
+    h, lo, v = np.maximum(o, c) + 0.05, np.minimum(o, c) - 0.05, np.ones(n)
+    # opened 1.5% below yesterday's 100 close: long from bar 1 to bar 24, flat at bar 25 (15:45 ET)
+    pos = session_positions(o, h, lo, c, v, c, "gap", {"gap_min": 0.01, "flat_bar": 25}, True, 100.0)
+    assert pos[0] == 0 and (pos[1:25] == 1).all() and (pos[25:] == 0).all()
+    assert not session_positions(o, h, lo, c, v, c, "gap", {"gap_min": 0.02, "flat_bar": 25}, True, 100.0).any()
+    assert not session_positions(o, h, lo, c, v, c, "gap", {"gap_min": 0.01}, True, float("nan")).any()
+    # momentum: up 1% from yesterday's close at bar 1 → long from bar 22 to bar 24
+    up = session_positions(o, h, lo, c, v, c, "imom", {"thr": 0.005, "sig_bar": 1, "entry_bar": 22, "flat_bar": 25},
+                           True, 97.0)
+    assert (up[22:25] == 1).all() and up[:22].sum() == 0 and up[25] == 0
+    assert not session_positions(o, h, lo, c, v, c, "imom", {"thr": 0.005, "sig_bar": 1, "entry_bar": 22},
+                                 True, 100.0).any()  # down from yesterday: no trade
+    # backtest uses the previous session's last bar as the previous close, and exits at 15:45
+    ts0 = pd.date_range("2024-03-01 14:30", periods=n, freq="15min", tz="UTC")
+    day1 = pd.DataFrame({"symbol": "SPY", "ts": ts0, "open": 100.0, "high": 100.1, "low": 99.9, "close": 100.0,
+                         "volume": 1e5, "vwap": 100.0, "session": pd.Timestamp("2024-03-01")})
+    day2 = pd.DataFrame({"symbol": "SPY", "ts": ts0 + pd.Timedelta(days=3), "open": o, "high": h, "low": lo, "close": c,
+                         "volume": 1e5, "vwap": c, "session": pd.Timestamp("2024-03-04")})
+    res = make_gap({"gap_min": 0.01, "flat_bar": 25}, ["SPY"]).backtest(pd.concat([day1, day2]), None, None)
+    assert res.n_trades == 1 and res.trades.iloc[0]["entry_px"] == o[1] and res.trades.iloc[0]["exit_px"] == o[25]
+    assert {"intraday_gap", "intraday_imom"} <= set(INTRADAY_FAMILIES)
 
 
 # ---- evaluation & selection ---------------------------------------------------------------------

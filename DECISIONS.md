@@ -385,3 +385,21 @@ Format: **D-NNN (date): decision.** Reason.
   volatility, then scaled by the regime, and every risk limit still applies. With 12 seats full each
   gets about 8% of the book. The fund is fully used from 4 strategies on, so more strategies spread
   the same money thinner (more diversification, smaller bets each); they don't add leverage.
+- **D-047 (2026-12-15): no opening/closing auction orders on the paper account; two more intraday
+  families (Kai asked for intraday strategies and a full health check).**
+  - *Auction orders off:* on Mon Dec 14 the 09:07 ET run sent its first five market-on-open (`opg`)
+    orders (EFA, EWC, GLD, IEF, TLT). Alpaca accepted them and expired them unfilled at 09:33. The 09:37
+    run re-sent them as marketable-limit DAY orders, and they filled. Alpaca forum threads (staff and users)
+    say the paper account doesn't run real auctions and `opg`/`cls` orders there may expire or be
+    cancelled (research/NOTES.md). New `alpaca.auction_orders: false`: pre-open runs wait, the first run
+    after the open sends DAY limits, and overnight buys in the 15:00–15:45 window go in as DAY limits.
+    The auction path stays in the code (tested) behind the switch.
+  - *Intraday families:* `intraday_gap` (fade an opening gap of ≥ `gap_min` below yesterday's close; buy
+    after the first 15-minute bar, flat by 15:45) and `intraday_imom` (Gao, Han, Li & Zhou 2018: if
+    the market is up more than `thr` from yesterday's close by an early bar, buy in the afternoon and
+    sell by 15:45). Same universe (SPY/QQQ/IWM), long only, one trade per session at most, same
+    no-look-ahead rule, judged like every family (search 2018–19, OOS from 2020, all trials counted).
+    A quick check before adding them: after the 5 bps-per-side cost floor neither is profitable OOS (gross
+    OOS Sharpe 0.16 and −0.05), the same reason ORB/VWAP fail (gross Sharpe ≤ 0.4 eaten by ~1 round trip
+    a day). They are expected to be rejected; they are added so research tests them nightly, not to lower
+    any bar.

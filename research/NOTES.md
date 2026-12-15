@@ -156,6 +156,15 @@ restricted to alpaca.markets domains (2026-12-10):
   myaccount.google.com/apppasswords. Python's `smtplib.SMTP_SSL` + `ssl.create_default_context()` is
   used (standard library).
 
+## Auction orders on the paper account (checked 2026-12-15, web search + our own orders)
+- Our five `opg` market orders sent at 09:08 ET on Dec 14 were accepted and then **expired unfilled at
+  09:33** (GET /v2/orders:by_client_order_id). Alpaca forum threads say paper `opg`/`cls` orders are not
+  run through a real auction and may expire or be cancelled:
+  https://forum.alpaca.markets/t/opg-moo-orders-being-canelled/4441,
+  https://forum.alpaca.markets/t/opg-orders-being-canceled-with-no-context/7992,
+  https://www.quantconnect.com/forum/discussion/9463/paper-trading-alpaca-market-order-opg-not-executing/.
+  No official doc found that states the paper behaviour. → `alpaca.auction_orders: false` (D-047).
+
 ## Short selling at Alpaca (checked 2026-12-11, web search; docs.alpaca.markets is blocked from the
 build container, so these are from search summaries of Alpaca's docs, support pages and forum)
 - Margin and short selling need ≥ $2,000 equity; Reg T initial margin 50%; short maintenance margin is

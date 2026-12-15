@@ -161,12 +161,18 @@ def test_flip_is_split_and_shorts_wait_for_the_session():
     assert o["AAPL"].side == "sell" and o["AAPL"].qty == 10 and o["AAPL"].parts == {"S": -10}
     assert any("flip" in n for n in notes)
     assert o["MSFT"].qty == 5 and o["MSFT"].tif == "day" and o["MSFT"].limit_price
-    # pre-open: a short sale is not sent as an opening-auction order; a plain sale of a long is
+    # pre-open with auction orders on: a short sale is not sent as an opening-auction order; a plain sale is
     ph2, _ = _phase("2026-12-14 14:22")  # 09:22 ET
-    orders, notes = build_orders({"MSFT": {"delta": -5, "parts": {"S": -5}}, "SPY": {"delta": -2, "parts": {"S": -2}}},
-                                 {"MSFT": 100.0, "SPY": 600.0}, {"S": "open"}, ph2, "alpaca", "R", c, held={"SPY": 4})
+    ca = {**c, "alpaca": {**c["alpaca"], "auction_orders": True}}
+    pre = ({"MSFT": {"delta": -5, "parts": {"S": -5}}, "SPY": {"delta": -2, "parts": {"S": -2}}},
+           {"MSFT": 100.0, "SPY": 600.0}, {"S": "open"}, ph2, "alpaca", "R")
+    orders, notes = build_orders(*pre, ca, held={"SPY": 4})
     assert [x.symbol for x in orders] == ["SPY"] and orders[0].tif == "opg"
     assert any("regular session" in n for n in notes)
+    # with auction orders off (D-047, the config default) nothing goes out before the open
+    assert c["alpaca"]["auction_orders"] is False
+    orders, notes = build_orders(*pre, c, held={"SPY": 4})
+    assert orders == [] and any("outside the order window" in n for n in notes)
 
 
 def test_fake_alpaca_follows_short_rules():

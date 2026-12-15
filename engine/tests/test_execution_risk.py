@@ -279,6 +279,9 @@ def test_desired_now_and_tif(cfg):
     assert desired_now("intraday", pre, t, {}) is None and tif_for("intraday", pre, "buy") is None
     assert desired_now("intraday", mid, t, {}) == t
     assert desired_now("intraday", flat, t, {"SPY": 10}) == {}
+    # auction orders off (D-047): wait for the open, then day limits; overnight buys use day limits
+    assert tif_for("open", pre, "buy", auction=False) is None and tif_for("close", pre, "sell", auction=False) is None
+    assert tif_for("open", mid, "buy", auction=False) == "day" and tif_for("close", cls, "buy", auction=False) == "day"
     closed = market_phase("US", ts("2026-12-14 21:07"), cfg)
     assert all(desired_now(e, closed, t, {}) is None for e in ("open", "close", "intraday"))
 

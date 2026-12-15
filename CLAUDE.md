@@ -69,7 +69,8 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Read Alpaca's account each run (PDT flag, daytrade_count, buying power); handle 403s gracefully.
 
 ## Orders
-- US: marketable limit orders (last ± buffer bps); `opg`/`cls` for open/close strategies.
+- US: marketable limit orders (last ± buffer bps). `opg`/`cls` are off on the paper account
+  (`alpaca.auction_orders: false`, D-047): open strategies buy at the first run after the open.
 - Idempotent client order ID: `{run_id}-{strategy}-{symbol}-{side}`. A rerun never double-orders.
 - (Retired, D-045) TSX sim: limits fill only if the next observed price crosses them; market-style orders fill at the
   next price ± slippage; open/close orders fill at the official price; whole fills only; record the
@@ -80,7 +81,8 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - Each strategy has `id, family, params, universe_filter, timeframe (1d|15m),
   generate_signals(), exit_rules, hypothesis` (the economic WHY in plain English).
 - Base families: trend/TSMOM, cross-sectional momentum, short-term mean reversion, pairs
-  (long-only; L/S may hold capital only for US-only pairs with shorting on, D-044), intraday ORB/VWAP (US), overnight, calendar, low-vol,
+  (long-only; L/S may hold capital only for US-only pairs with shorting on, D-044), intraday ORB/VWAP/gap fade/
+  momentum (US, D-047), overnight, calendar, low-vol,
   Canada cross-asset (energy/WTI, banks/GoC curve, CAD regime, gold miners), regime overlay
   (RISK-ON/NEUTRAL/RISK-OFF scales exposure), inverse-vol baseline, LightGBM ranker.
 - Variant generator: 40+ primitives, a grammar (ENTRY/EXIT/UNIVERSE/SIZING), Optuna plus a genetic

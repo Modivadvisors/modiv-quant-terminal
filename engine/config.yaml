@@ -14,6 +14,7 @@ alpaca:
   sip_min_age_minutes: 16
   opg_submit_cutoff_et: "09:25" # Alpaca rejects opg after 09:28 ET (3-min safety margin)
   cls_submit_cutoff_et: "15:45" # Alpaca rejects cls after 15:50 ET
+  auction_orders: false         # opg/cls off (D-047): Alpaca paper doesn't run the auctions; 5 opg orders expired unfilled on Dec 14
   fill_poll_seconds: 60
   limit_buffer_bps: 15          # marketable limit = last ± 15 bps
 

@@ -10,7 +10,9 @@ Timing (all times America/New_York; NYSE and TSX share 09:30–16:00):
 * ``intraday`` strategies: ``day`` orders during the session, flat from ``intraday_flat_by_et``.
 
 US orders are marketable limits (last ± ``limit_buffer_bps``); ``opg``/``cls`` are plain market-on-open
-or market-on-close orders (the official auction is the price). Whole shares only.
+or market-on-close orders (the official auction is the price). Whole shares only. With
+``alpaca.auction_orders: false`` (the default since D-047: the paper account doesn't run auctions) no
+``opg``/``cls`` order is sent: pre-open runs wait and in-session runs send ``day`` limits.
 
 Shorts (D-044, Alpaca's rules in research/NOTES.md): Alpaca can't hold a long and a short in the same
 symbol and rejects an order that would go through zero, so a flip is split: this run closes the
@@ -93,12 +95,15 @@ def _late(phase: Phase) -> bool:
     return phase.after_flat
 
 
-def tif_for(execution: str, phase: Phase, side: str) -> str | None:
-    if phase.opg_ok:
+def tif_for(execution: str, phase: Phase, side: str, auction: bool = True) -> str | None:
+    """Time in force for an order now, or None to wait. ``auction=False`` (``alpaca.auction_orders``,
+    D-047): never send ``opg``/``cls``; pre-open runs wait and the first in-session run sends a
+    marketable-limit ``day`` order instead, and overnight buys go in as ``day`` limits in the cls window."""
+    if phase.opg_ok and auction:
         return "opg" if execution in ("open", "close") else None
     if not phase.open_:
         return None
-    if execution == "close" and phase.cls_window and side == "buy":
+    if execution == "close" and phase.cls_window and side == "buy" and auction:
         return "cls"
     return "day"
 
@@ -157,7 +162,7 @@ def build_orders(netted: dict[str, dict], prices: dict[str, float], execution_of
             notes.append(f"{sym}: {side} {abs(d)} (${abs(d) * px:,.0f}) below the minimum order size, skipped")
             continue
         dom = max(parts, key=lambda k: abs(parts[k]))
-        tif = tif_for(execution_of.get(dom, "open"), phase, side)
+        tif = tif_for(execution_of.get(dom, "open"), phase, side, cfg["alpaca"].get("auction_orders", True))
         if tif is None:
             notes.append(f"{sym}: outside the order window for {execution_of.get(dom, 'open')} strategies")
             continue

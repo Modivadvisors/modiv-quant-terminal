@@ -1,4 +1,5 @@
-"""Intraday strategies on 15-minute bars (SPEC §8.1 #5): opening-range breakout and VWAP trend.
+"""Intraday strategies on 15-minute bars (SPEC §8.1 #5): opening-range breakout, VWAP trend, and (D-047)
+opening-gap fade and intraday momentum.
 
 Data: Alpaca SIP 15-minute bars from 2018 (the free plan serves SIP history older than 15 minutes;
 see research/NOTES.md). US only, long only, always flat by the close.
@@ -66,16 +67,20 @@ def _regular_session(df: pd.DataFrame) -> pd.DataFrame:
 
 # ---- decision logic (shared by backtest and live) --------------------------------------------
 def session_positions(o: np.ndarray, h: np.ndarray, lo: np.ndarray, c: np.ndarray, v: np.ndarray,
-                      vw: np.ndarray, kind: str, p: dict, allowed: bool = True) -> np.ndarray:
+                      vw: np.ndarray, kind: str, p: dict, allowed: bool = True,
+                      prev_close: float = float("nan")) -> np.ndarray:
     """Position (0/1) to hold during each bar of one session, decided from completed bars only.
 
     ``pos[k]`` is decided at the close of bar k−1 (pos[0] is always 0: no decision before the first
-    bar completes). Returns an array the same length as the inputs.
+    bar completes). Returns an array the same length as the inputs. ``prev_close`` (the previous
+    session's close) is needed by the ``gap`` and ``imom`` kinds; without it they stay flat.
     """
     n = len(c)
     pos = np.zeros(n)
     if not allowed or n < 3:
         return pos
+    if kind in ("gap", "imom"):
+        return _gap_imom(o, c, kind, p, prev_close, pos)
     last_entry_bar = n - 1 - p.get("min_bars_left", 2)
     in_pos, entered = False, False
     if kind == "orb":
@@ -111,6 +116,44 @@ def session_positions(o: np.ndarray, h: np.ndarray, lo: np.ndarray, c: np.ndarra
     else:
         raise ValueError(kind)
     return pos
+
+
+def _gap_imom(o: np.ndarray, c: np.ndarray, kind: str, p: dict, prev_close: float, pos: np.ndarray) -> np.ndarray:
+    """D-047. Both hold one position per session at most and are flat from bar ``flat_bar`` (bar 25 =
+    15:45 ET, matching ``schedule.intraday_flat_by_et``), so the backtest exits when the live engine does.
+
+    * ``gap``: opening-gap fade. If the session opened ``gap_min`` or more below the previous close, buy
+      at the next bar after bar 0 completes (optionally only once bar 0 closed above its open), and hold
+      until ``flat_bar``.
+    * ``imom``: intraday momentum (Gao, Han, Li & Zhou 2018). If the return from the previous close to the
+      close of bar ``sig_bar`` is above ``thr``, buy at bar ``entry_bar`` and hold until ``flat_bar``.
+    """
+    n = len(c)
+    if not np.isfinite(prev_close) or prev_close <= 0:
+        return pos
+    flat = min(int(p.get("flat_bar", 25)), n)
+    if kind == "gap":
+        gap = o[0] / prev_close - 1
+        ok = np.isfinite(gap) and gap <= -p["gap_min"] and (not p.get("confirm", False) or c[0] > o[0])
+        if ok and flat > 1:
+            pos[1:flat] = 1.0
+    else:
+        k_sig, entry = int(p.get("sig_bar", 1)), int(p.get("entry_bar", 22))
+        if entry <= k_sig or entry >= flat or n <= entry:
+            return pos
+        r = c[k_sig] / prev_close - 1
+        if np.isfinite(r) and r > p["thr"]:
+            pos[entry:flat] = 1.0
+    return pos
+
+
+def _prev_close(md: MarketData | None, sym: str, sess: pd.Timestamp) -> float:
+    """The last daily close before ``sess`` from the daily panel (live trading)."""
+    if md is None or sym not in md.close:
+        return float("nan")
+    c = md.px("close")[sym].dropna()
+    c = c[c.index < sess]
+    return float(c.iloc[-1]) if len(c) else float("nan")
 
 
 def _daily_filter(md: MarketData | None, sym: str, n: int) -> pd.Series:
@@ -189,12 +232,14 @@ class IntradayStrategy:
         for sym in syms:
             b = bars[bars["symbol"] == sym]
             filt = _daily_filter(md, sym, self.params.get("trend_n", 0))
+            prev_c = float("nan")  # previous session's last 15-minute close (gap / imom kinds)
             for sess, g in b.groupby("session", sort=True):
                 o, h, lo, c = (g[x].to_numpy(float) for x in ("open", "high", "low", "close"))
                 v = g["volume"].to_numpy(float)
                 vw = g["vwap"].to_numpy(float) if "vwap" in g else np.full(len(g), np.nan)
                 allowed = bool(filt.get(sess, False)) if len(filt) else True
-                pos = session_positions(o, h, lo, c, v, vw, self.kind, self.params, allowed)
+                pos = session_positions(o, h, lo, c, v, vw, self.kind, self.params, allowed, prev_c)
+                prev_c = float(c[-1]) if len(c) else prev_c
                 if not pos.any():
                     per_day.setdefault(sess, [])
                     continue
@@ -231,7 +276,7 @@ class IntradayStrategy:
 
     @property
     def kind(self) -> str:
-        return "orb" if self.family == "intraday_orb" else "vwap"
+        return {"intraday_orb": "orb", "intraday_vwap": "vwap", "intraday_gap": "gap", "intraday_imom": "imom"}[self.family]
 
     def live_position(self, today: pd.DataFrame, md: MarketData | None) -> dict[str, float]:
         """Desired position (fraction of this strategy's book) for the *next* bar, per symbol,
@@ -247,7 +292,8 @@ class IntradayStrategy:
             vw = g["vwap"].to_numpy(float)
             # append a dummy bar so the decision at the last completed bar is returned
             pad = [np.r_[a, np.nan] for a in arr]
-            pos = session_positions(*pad, np.r_[vw, np.nan], self.kind, self.params, allowed)
+            pos = session_positions(*pad, np.r_[vw, np.nan], self.kind, self.params, allowed,
+                                    _prev_close(md, sym, sess))
             out[sym] = float(pos[-1]) / len(syms)
         return out
 
@@ -273,11 +319,38 @@ def make_vwap(p: dict, universe: list[str]) -> IntradayStrategy:
         exit_rules={"stop": "close below VWAP", "eod": True})
 
 
+def make_gap(p: dict, universe: list[str]) -> IntradayStrategy:
+    return IntradayStrategy(
+        "intraday_gap", f"Gap fade ({p['gap_min']:.2%} down" + (", confirmed" if p.get("confirm") else "") + ")", p, universe,
+        hypothesis=(f"If an index ETF opens {p['gap_min']:.2%} or more below yesterday's close, buy after the first "
+                    "15-minute bar and sell by 15:45. Rationale: large opening gaps in broad index funds are often "
+                    "overreactions to overnight news and forced selling; liquidity providers and value buyers tend to "
+                    "close part of the gap during the day. One trade a day at most, so costs stay small per trade."),
+        exit_rules={"eod": "15:45 ET"})
+
+
+def make_imom(p: dict, universe: list[str]) -> IntradayStrategy:
+    return IntradayStrategy(
+        "intraday_imom", f"Intraday momentum (>{p['thr']:.2%} by bar {p.get('sig_bar', 1)}, in at bar {p.get('entry_bar', 22)})",
+        p, universe,
+        hypothesis=("If the market is up strongly from yesterday's close by early morning, buy in the afternoon and sell "
+                    "by 15:45. Rationale (Gao, Han, Li & Zhou 2018, 'Market intraday momentum'): the first half-hour return "
+                    "predicts the last half-hour return, because informed traders and hedgers who act on overnight news "
+                    "late in the day push the market the same way."),
+        exit_rules={"eod": "15:45 ET"})
+
+
 INTRADAY_FAMILIES = {
     "intraday_orb": (make_orb, [({"or_bars": 1, "trend_n": 20}, INTRADAY_SYMBOLS), ({"or_bars": 2, "trend_n": 0}, INTRADAY_SYMBOLS)],
                      {"or_bars": [1, 2], "trend_n": [0, 20, 50], "buffer_bps": [0, 5, 10], "trail_or": [False, True]}),
     "intraday_vwap": (make_vwap, [({"band_bps": 5, "start_bar": 2, "trend_n": 20}, INTRADAY_SYMBOLS)],
                       {"band_bps": [0, 5, 10, 20], "start_bar": [1, 2, 4], "trend_n": [0, 20, 50]}),
+    # D-047 (Kai asked for more intraday strategies)
+    "intraday_gap": (make_gap, [({"gap_min": 0.01, "confirm": False, "trend_n": 0, "flat_bar": 25}, INTRADAY_SYMBOLS)],
+                     {"gap_min": [0.005, 0.0075, 0.01, 0.015], "confirm": [False, True], "trend_n": [0, 20, 50],
+                      "flat_bar": [13, 25]}),
+    "intraday_imom": (make_imom, [({"thr": 0.005, "sig_bar": 1, "entry_bar": 22, "trend_n": 0, "flat_bar": 25}, INTRADAY_SYMBOLS)],
+                      {"thr": [0.0025, 0.005, 0.01], "sig_bar": [1, 3], "entry_bar": [20, 22, 24], "trend_n": [0, 20]}),
 }
 
 

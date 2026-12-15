@@ -314,8 +314,8 @@ def _watch(ctx, today, st, rows, regime, m) -> list[str]:
     if nxt_test is not None:
         noon = pd.Timestamp(f"{nxt_test.date()} 12:00", tz=ET).tz_convert("UTC")
         if is_last_session(cfg, st, noon):
-            out.append(f"- **{nxt_test:%a %b %d} is the last session before a break: every position is sold into the "
-                       "closing auction.**")
+            out.append(f"- **{nxt_test:%a %b %d} is the last session before a break: every position is sold in its "
+                       "last hour (15:00–15:45 ET, limit orders).**")
         cps = checkpoints(cfg, st)
         if nxt_test in set(cps):
             out.append(f"- Checkpoint {cps.index(nxt_test) + 1}: the verdict is written after the {nxt_test:%b %d} close.")
