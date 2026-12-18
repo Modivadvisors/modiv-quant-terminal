@@ -408,3 +408,12 @@ Format: **D-NNN (date): decision.** Reason.
     shadows bought and sold 1 AAPL share back and forth all day, adding simulated costs a capital-holding
     strategy wouldn't pay. `update_shadows` now skips changes inside `risk.rebalance_band` and below
     `risk.min_order_usd`, as `make_and_submit` and `build_orders` do.
+- **D-048 (2026-12-18): The book was not flat over the Dec 19 – Jan 3 pause (bug, fixed; one-off deviation).**
+  The 15:07 ET run sold the whole inverse-vol baseline before the pause, but the 15:52 ET run bought it back:
+  the last-day exit only applied inside the cls window [15:00, 15:45) ET. Fix (3691add): `closing_out(phase)`
+  (open and (cls window or past the flat time)) drives the last-day exit for capital, wind-down and shadow
+  books until the close; the test now runs the 15:52 ET and post-close slots. About $11.1k (11% gross:
+  IEF, TLT, EFA, EWC, GLD, SPY) is held through the pause. Agents can't place orders, so flattening it means
+  Kai running `kill.yml` (which also sets TRADING_ENABLED=false). The board (5/5) recommended holding and
+  leaving the choice to Kai. This is a deviation from "flat before a pause", not a policy change. P&L over
+  the pause is off-test and is kept out of forward-test statistics.
