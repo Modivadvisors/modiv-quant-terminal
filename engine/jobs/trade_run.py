@@ -29,7 +29,14 @@ from quant.council import COUNCIL_ID
 from quant.council import plan as council_plan
 from quant.data.panel import MarketData
 from quant.execution.alpaca_broker import make_client_order_id
-from quant.execution.orders import Phase, build_orders, desired_now, enforce_buying_power, market_phase
+from quant.execution.orders import (
+    Phase,
+    build_orders,
+    closing_out,
+    desired_now,
+    enforce_buying_power,
+    market_phase,
+)
 from quant.execution.tsx_sim_broker import SimOrder, TSXSimBroker
 from quant.features.regime import regime_components, regime_labels
 from quant.ledger.ledger import SleeveLedger, VirtualBook, allocate_fill, net_targets
@@ -534,7 +541,7 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
                 log.warn("data", "Earnings dates unavailable; blackout can't be checked", error=str(exc))
         exits = {w: f"winding down: the strategy no longer holds capital ({status.get(w, {}).get('reason') or 'status changed'})"
                  for w in winding}
-        if last_day and any(ph[m].cls_window for m in ph):
+        if last_day and any(closing_out(ph[m]) for m in ph):
             exits.update({k: "a break in trading follows today's close (a pause or the end of the test), so every "
                              "position is closed before today's close" for k in live if k not in exits})
         submitted = make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, usdcad, total, cash,
@@ -832,9 +839,9 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
                     continue
                 sig_t[sym] = int(frac * total * fx / prices[sym])
             ex = s.execution
-            if last_day and ph[sleeve].cls_window:
-                sig_t, ex = {}, "close"  # a break in trading follows today's close: exit before it
-            want = desired_now(ex, ph[sleeve], sig_t, cur)
+            if last_day and closing_out(ph[sleeve]):
+                sig_t, ex = {}, "close"  # a break in trading follows today's close: exit, and stay out, before it
+            want = {} if last_day and closing_out(ph[sleeve]) else desired_now(ex, ph[sleeve], sig_t, cur)
             if want is None:
                 want = cur
             final = {}
@@ -864,13 +871,13 @@ def make_and_submit(ctx, deps, state, strategies, live, bt, sw, prices, stale, u
             cur = {k: int(round(v)) for k, v in book.qty.items()}
             for k, v in pend[sleeve].get(sid, {}).items():
                 cur[k] = cur.get(k, 0) + v
-            want = desired_now("close" if last_day and ph[sleeve].cls_window else "intraday", ph[sleeve], {}, cur)
+            want = {} if last_day and closing_out(ph[sleeve]) else desired_now("intraday", ph[sleeve], {}, cur)
             targets[sleeve][sid] = cur if want is None else {k: c for k, c in cur.items() if k in stale and c}
     submitted = []
     for sleeve, broker_name in (("US", "alpaca"), ("CA", "tsx_sim")):
         books = [state.books[(sid, sleeve)] for sid in [*live, *winding] if (sid, sleeve) in state.books]
         netted = net_targets(books, targets[sleeve], pend[sleeve])
-        closing = last_day and ph[sleeve].cls_window
+        closing = last_day and closing_out(ph[sleeve])
         execution_of = {sid: ("close" if closing else strategies[sid].execution) for sid in live}
         execution_of.update({sid: ("close" if closing else "intraday") for sid in winding})
         held: dict[str, int] = {}  # what the broker holds per symbol, open orders included (short rules)
@@ -985,9 +992,9 @@ def update_shadows(ctx, state, strategies, shadow_ids, sig, prices, stale, usdca
                  if _market_of(meta, sym) == sleeve and sym in prices and sym not in stale}
             cur = {k: int(round(v)) for k, v in book.qty.items()}
             ex = s.execution
-            if last_day and ph[sleeve].cls_window:
+            if last_day and closing_out(ph[sleeve]):
                 t, ex = {}, "close"
-            want = desired_now(ex, ph[sleeve], t, cur)
+            want = {} if last_day and closing_out(ph[sleeve]) else desired_now(ex, ph[sleeve], t, cur)
             if want is None:
                 continue
             band, min_usd = cfg["risk"]["rebalance_band"], cfg["risk"]["min_order_usd"]

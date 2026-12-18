@@ -526,6 +526,9 @@ def test_last_session_before_the_pause_goes_flat(panel):
     _run(db, w, "2026-12-18 20:22")
     _run(db, w, "2026-12-18 20:37")
     assert w.alpaca.positions() == {}
+    _run(db, w, "2026-12-18 20:52")  # 15:52 ET, past the cls cutoff: must not buy back (bug seen live Dec 18)
+    _run(db, w, "2026-12-18 21:07")  # post-close bookkeeping run
+    assert w.alpaca.positions() == {}
     assert not any(p["qty"] for p in (db.get_setting("ca_positions") or {}).values())
     expl = db.select("trade_explanations")
     assert any("break in trading" in e["rationale_text"] for e in expl)

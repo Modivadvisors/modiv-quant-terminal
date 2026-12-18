@@ -65,6 +65,12 @@ def market_phase(market: str, now: pd.Timestamp, cfg: dict) -> Phase:
                  open_ and cls_start <= hhmm < cls_cut, hhmm >= flat, now >= c)
 
 
+def closing_out(phase: Phase) -> bool:
+    """True from the start of the closing window (15:00 ET, or close - 60 min) until the close. On the last
+    session before a break, everything is sold in this span and nothing is re-bought after the cls cutoff."""
+    return phase.open_ and (phase.cls_window or phase.after_flat)
+
+
 def _minus(hhmm: str, minutes: int) -> str:
     t = pd.Timestamp(f"2000-01-01 {hhmm}") - pd.Timedelta(minutes=minutes)
     return t.strftime("%H:%M")
