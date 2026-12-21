@@ -82,13 +82,14 @@ def strategy_pnl(db, sid: str, today) -> dict:
 # --- sections ---------------------------------------------------------------------------------------
 
 def _account_read(db, today, m) -> list[str]:
-    """Today's latest Alpaca equity read, logged by the paused trade runs (off-test, never in equity_curve)."""
-    rows = db.select("events_log", eq={"category": "account"}, order="ts.desc", limit=1)
-    eq = (rows[0].get("payload") or {}).get("equity") if rows else None
-    if eq is None or pd.Timestamp(rows[0]["ts"]).tz_convert(ET).date() != today:
-        return []
+    """Today's latest Alpaca equity read, logged by the paused trade runs (never written to equity_curve)."""
+    rows = db.select("events_log", eq={"category": "account"}, order="ts.desc", gte={"ts": _day_start_utc(today)})
+    rows = [r for r in rows if (r.get("payload") or {}).get("equity") is not None]  # skip failed reads
+    if not rows:
+        return ["- No Alpaca equity read was logged today."]
+    eq = rows[0]["payload"]["equity"]
     m["alpaca_equity"] = float(eq)
-    return [f"- Alpaca paper equity at {_et_time(rows[0]['ts'])} ET: {_fmt_usd(float(eq))} (read-only, outside the test's statistics)"]
+    return [f"- Alpaca paper equity at {_et_time(rows[0]['ts'])} ET: {_fmt_usd(float(eq))} (read-only)"]
 
 
 def _book(db, cfg, today, m) -> list[str]:
@@ -150,7 +151,7 @@ def _strategies(db, cfg, today, status, strat, m) -> tuple[list[str], list[dict]
         stage = {"live": "LIVE", "probation": f"PROBATION ({pcap:.0%} weight)", "shadow": "SHADOW ($0, simulated)"}[s["status"]]
         base = p["alloc"] if s["status"] != "shadow" and p["alloc"] else notional
         rows.append({"sid": sid, "name": info.get("name", sid), "status": s["status"], "stage": stage,
-                     "since": str(s.get("since", ""))[:10], "pnl": p["pnl"], "day": p["day"], "base": base,
+                     "since": str(s.get("since", ""))[:10], "pnl": p["pnl"], "day": None if m.get("mark_date") else p["day"], "base": base,
                      "sessions": p["sessions"], "bt_sharpe": met.get("oos_sharpe"), "bt_dd": met.get("oos_max_dd"),
                      "hypothesis": info.get("hypothesis")})
     out = [f"## Strategies ({len(rows)} seated)",
@@ -159,7 +160,7 @@ def _strategies(db, cfg, today, status, strat, m) -> tuple[list[str], list[dict]
     if rows:
         out += ["| Strategy | Stage | Today | Since start | Backtest Sharpe / max DD |", "|---|---|---|---|---|"]
         for r in rows:
-            today_s = "no data" if r["pnl"] is None else f"{_sgn_usd(r['day'])} ({_pct(r['day'] / r['base'])})"
+            today_s = "no data" if r["pnl"] is None else "n/a" if r["day"] is None else f"{_sgn_usd(r['day'])} ({_pct(r['day'] / r['base'])})"
             since_s = "no data" if r["pnl"] is None else f"{_sgn_usd(r['pnl'])} ({_pct(r['pnl'] / r['base'])})"
             bt = ("n/a" if r["bt_sharpe"] is None else f"{float(r['bt_sharpe']):.2f}") + " / " + \
                  ("n/a" if r["bt_dd"] is None else f"{float(r['bt_dd']):.1%}")
@@ -175,8 +176,8 @@ def _strategies(db, cfg, today, status, strat, m) -> tuple[list[str], list[dict]
     cap = [r for r in rows if r["status"] in ("live", "probation") and r["pnl"] is not None]
     sh = [r for r in rows if r["status"] == "shadow" and r["pnl"] is not None]
     m["strategies"] = {r["sid"]: {"status": r["status"], "pnl": r["pnl"], "day": r["day"]} for r in rows}
-    m["capital_pnl_day"] = sum(r["day"] for r in cap) if cap else None
-    m["shadow_pnl_day"] = sum(r["day"] for r in sh) if sh else None
+    m["capital_pnl_day"] = sum(r["day"] for r in cap) if cap and not m.get("mark_date") else None
+    m["shadow_pnl_day"] = sum(r["day"] for r in sh) if sh and not m.get("mark_date") else None
     return out + [""], rows
 
 
@@ -253,6 +254,8 @@ def _council(db, cfg, today, m) -> list[str]:
     except Exception:  # noqa: BLE001
         return []
     p = strategy_pnl(db, "council", today)
+    if m.get("mark_date"):  # the book wasn't marked today, so today's change is unknown
+        p["day"] = None
     active = [r for r in rows if r["status"] in ("approved", "open", "closing")]
     recent = [r for r in rows if str(r.get("meeting_date", ""))[:10] == today.isoformat()
               or str(r.get("closed_at") or "")[:10] == today.isoformat()]

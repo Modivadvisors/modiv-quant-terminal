@@ -549,6 +549,11 @@ def test_paused_day_reads_the_account_and_the_report_says_the_book_is_not_marked
     md_, m = build_daily_report(_ctx(db, "2026-12-21 22:13"))
     assert m["mark_date"] == "2026-12-18" and m["total_day"] is None and m["total_day_usd"] is None
     assert m["alpaca_equity"] == float(w.alpaca.account()["equity"])
+    assert m["capital_pnl_day"] is None and all(v["day"] is None for v in m["strategies"].values())
+    assert "| LIVE | n/a |" in md_ and "today +$0.00" not in md_
+    db.insert("events_log", {"ts": pd.Timestamp("2026-12-21 21:07", tz="UTC"), "level": "WARN", "category": "account",
+                             "message": "paused account read failed", "payload": {"error": "x"}})
+    assert build_daily_report(_ctx(db, "2026-12-21 22:13"))[1]["alpaca_equity"] == m["alpaca_equity"]
     assert "last marked 2026-12-18, not today" in md_ and "Not marked today" in md_ and "today n/a" in md_
     _, live = build_daily_report(_ctx(db, "2026-12-18 22:13"))
     assert "mark_date" not in live and live["total_day"] is not None

@@ -421,4 +421,7 @@ Format: **D-NNN (date): decision.** Reason.
   over the pause (D-048) and no trade runs marking the book, the Dec 21 report showed Friday's equity as if it
   were today's. A report on a day without a mark now says when the book was last marked and shows today as n/a.
   Paused trade runs also read the Alpaca account (read-only) and log its equity to `events_log`; the report
-  quotes it. It is never written to `equity_curve`, so pause P&L stays out of the test statistics.
+  quotes it. It is not written to `equity_curve`. **Correction to D-048 (found by the board):** that only defers
+  the pause P&L. The first mark on Jan 4 is compared with Dec 18, so the whole pause move will count as one
+  test day in the daily report, the daily-loss check and the final report's returns. No code excludes it yet;
+  how to treat it is open for Kai to decide before Jan 4.
