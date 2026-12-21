@@ -285,6 +285,12 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
             heartbeat(ctx, "monitor")
         except Exception as exc:
             log.warn("snapshot", "monitor snapshot failed", error=str(exc))
+        try:  # D-049: positions can be held over a pause, so keep a read-only record of the account's equity
+            acct = deps.alpaca.account()
+            log.info("account", "Alpaca account read (paused, read-only)", equity=float(acct["equity"]),
+                     cash=float(acct["cash"]))
+        except Exception as exc:
+            log.warn("account", "paused account read failed", error=str(exc))
         return {"status": "skipped", "reason": "outside test window"}
     last_day = is_last_session(cfg, st, now)
 

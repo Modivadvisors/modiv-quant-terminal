@@ -537,6 +537,23 @@ def test_last_session_before_the_pause_goes_flat(panel):
     assert out == {"status": "skipped", "reason": "outside test window"}
 
 
+def test_paused_day_reads_the_account_and_the_report_says_the_book_is_not_marked(panel):
+    """Seen live Dec 21: positions held over the pause, but the report said "today +0.00%" from Friday's mark."""
+    db, w = MemoryDB(), World(panel)
+    _seed(db, _baseline())
+    _run(db, w, "2026-12-18 15:07")
+    n_orders, n_marks = len(w.alpaca.orders), len(db.select("equity_curve"))
+    w.now = pd.Timestamp("2026-12-21 15:07", tz="UTC")
+    trade_run.run(_ctx(db, "2026-12-21 15:07"), w.deps(), enforce_window=True)
+    assert len(w.alpaca.orders) == n_orders and len(db.select("equity_curve")) == n_marks  # read-only, off-test
+    md_, m = build_daily_report(_ctx(db, "2026-12-21 22:13"))
+    assert m["mark_date"] == "2026-12-18" and m["total_day"] is None and m["total_day_usd"] is None
+    assert m["alpaca_equity"] == float(w.alpaca.account()["equity"])
+    assert "last marked 2026-12-18, not today" in md_ and "Not marked today" in md_ and "today n/a" in md_
+    _, live = build_daily_report(_ctx(db, "2026-12-18 22:13"))
+    assert "mark_date" not in live and live["total_day"] is not None
+
+
 def test_lab_run_records_trials_skips_seen_genomes_and_learns(panel):
     from jobs import research_run
 

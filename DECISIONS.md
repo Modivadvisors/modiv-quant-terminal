@@ -417,3 +417,8 @@ Format: **D-NNN (date): decision.** Reason.
   Kai running `kill.yml` (which also sets TRADING_ENABLED=false). The board (5/5) recommended holding and
   leaving the choice to Kai. This is a deviation from "flat before a pause", not a policy change. P&L over
   the pause is off-test and is kept out of forward-test statistics.
+- **D-049 (2026-12-21): paused days no longer report "today +0.00%" (reporting bug, fixed).** With positions held
+  over the pause (D-048) and no trade runs marking the book, the Dec 21 report showed Friday's equity as if it
+  were today's. A report on a day without a mark now says when the book was last marked and shows today as n/a.
+  Paused trade runs also read the Alpaca account (read-only) and log its equity to `events_log`; the report
+  quotes it. It is never written to `equity_curve`, so pause P&L stays out of the test statistics.
