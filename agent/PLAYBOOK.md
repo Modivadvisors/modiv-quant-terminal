@@ -175,8 +175,7 @@ The research department looks for the firm's **own** edge. The rules are in `res
 session. The data and the keys stay in GitHub Actions (no Supabase connector needed); you write the ideas and read the results.
 
 1. **Catch up (5 min).** Read `research/lab/README.md`, `research/lab/LOG.md` (the running diary: open questions, dead
-   ends, next steps), the notes it points to, and the last trials (`gh workflow run originals.yml -f mode=show`, then
-   its log).
+   ends, next steps), the notes it points to, and the last trials (`research/lab/remote.sh show`).
    Never repeat a dead end without a new reason.
 2. **Pick one question.** Continue the best open thread, or start a new one from a mechanism: who must trade, who is
    slow, who is paid to carry a risk. At least once a week read a new paper or a new field (search the web; arxiv.org is
@@ -184,12 +183,12 @@ session. The data and the keys stay in GitHub Actions (no Supabase connector nee
 3. **Theory before data.** Write the maths, the predicted sign and size, and a placebo in `research/lab/notes/<topic>.md`.
 4. **Test.** Put a script in `research/lab/work/daily/<date>_<topic>.py` (use `load`, `neutral`, `test`, `gates`; several
    related tests per script; `who="daily"`), commit and push, then:
-   `gh workflow run originals.yml -f mode=test -f target=<path>`, `gh run watch <id>`, `gh run view <id> --log`.
+   `research/lab/remote.sh test <path>` (starts `originals.yml`, waits and prints the results; run several at once).
    Look, think, refine, and go again: two to five rounds in a session. Every trial lands in `research_trials` by itself.
-5. **A candidate that passes `gates()`:** freeze it as `research/lab/finalists/<name>.py`. Run `mode=check` (look-ahead
+5. **A candidate that passes `gates()`:** freeze it as `research/lab/finalists/<name>.py`. Run `remote.sh check <name>` (look-ahead
    audit). Then start one subagent as the **red team**: it gets only the hypothesis and the lab rules, rebuilds the
    strategy from scratch, and tries to kill it (placebos, parameter shifts of ±25%, removing the best 1% of days, the
-   most liquid 300 names only, costs ×2, delayed execution). Only if it survives, run `mode=exam`, once. The database
+   most liquid 300 names only, costs ×2, delayed execution). Only if it survives, run `remote.sh exam <name>`, once. The database
    refuses a second sitting. Never edit a finalist after its exam, and never submit a near-copy under another name.
 6. **A strategy that passes the exam** (exam net Sharpe > 0.7, still positive at double cost, drawdown < 15%): build it
    in the engine as a strategy family with tests, so the official walk-forward backtest runs on it (its trials count),
@@ -197,7 +196,7 @@ session. The data and the keys stay in GitHub Actions (no Supabase connector nee
    build doesn't fit in tonight's session, write the plan in `LOG.md` and do it tomorrow first.
 7. **Write the diary.** Add tonight's entry at the top of `research/lab/LOG.md`: the question, what was tried (with trial
    counts), what was learned, dead ends, and the exact next step. Commit and push. Leave one line for the nightly
-   email: `gh workflow run originals.yml -f mode=note -f target="original research: …"`.
+   email: `research/lab/remote.sh note "original research: …"`.
 
 A night with no edge is normal and is reported as such. Never loosen a gate, hide a trial, look at 2024+ data outside
 the exam, or call a backtest an edge. Without GitHub access, do steps 1–3 and 7 as far as possible and say what is missing.
