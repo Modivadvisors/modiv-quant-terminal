@@ -1,0 +1,91 @@
+"""The sealed exam: each finalist gets one run on 2024-2026, data no researcher has looked at.
+
+    python research/lab/exam.py check <name>    # look-ahead audit on dev data (repeatable)
+    python research/lab/exam.py sit <name>      # the one exam attempt, recorded in exam_log.jsonl
+
+A finalist is ``finalists/<name>.py`` with ``HYPOTHESIS``, ``EXECUTION`` and ``weights(d) -> DataFrame``. All
+parameters are frozen in the file. Changing the file after the exam does not buy a second attempt.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+
+from lab import HERE, TRIALS, Data, load, simulate, summarize
+
+LOG = HERE / "exam_log.jsonl"
+EXAM_START = "2024-01-01"
+FRAMES = ("open", "high", "low", "close", "volume", "vwap", "trades", "adv", "rank", "member")
+
+
+def _load(name: str):
+    p = HERE / "finalists" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m, hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+
+
+class Truncated(Data):
+    """The same data, ending at ``end``: what the strategy could really have seen that evening."""
+
+    def __init__(self, base: Data, end: pd.Timestamp) -> None:
+        super().__init__(base.split)
+        for f in FRAMES:
+            self.__dict__[f] = getattr(base, f).loc[:end]
+        self.__dict__["meta"] = base.meta
+
+
+def check(m, d: Data, n: int = 4, seed: int = 7) -> float:
+    """Largest weight difference between the full run and runs that stop at random dates. Should be ~0."""
+    full = m.weights(d)
+    days = np.random.default_rng(seed).choice(np.arange(600, len(d.close) - 5), n, replace=False)
+    worst = 0.0
+    for i in days:
+        t = d.close.index[i]
+        cut = m.weights(Truncated(d, t)).reindex(columns=full.columns).fillna(0.0)
+        worst = max(worst, float((cut.loc[t] - full.fillna(0.0).loc[t]).abs().max()))
+    return worst
+
+
+def main() -> None:
+    cmd, name = sys.argv[1], sys.argv[2]
+    m, sha = _load(name)
+    leak = check(m, load())
+    print(f"look-ahead audit: largest weight change when the future is removed = {leak:.2e}")
+    if leak > 1e-6:
+        raise SystemExit("FAILED: the weights use future data")
+    if cmd != "sit":
+        return
+    past = [json.loads(x) for x in LOG.read_text().splitlines()] if LOG.exists() else []
+    if any(p["name"] == name for p in past):
+        raise SystemExit(f"{name} already sat the exam: {[p for p in past if p['name'] == name][0]['result']}")
+    from quant.validation.dsr import deflated_sharpe
+    from quant.validation.metrics import skew_kurt
+
+    trials = [json.loads(x) for f in TRIALS.glob("*.jsonl") for x in open(f)]
+    d = Data("exam")
+    s = simulate(m.weights(d), d, m.EXECUTION)
+    dev, ex = s.loc[:"2023-12-31"], s.loc[EXAM_START:]
+    r = summarize(ex, d)
+    sk, ku = skew_kurt(ex["net"])
+    v = float(np.nanvar([t["sharpe"] for t in trials])) if len(trials) > 2 else 0.25
+    # the exam itself is untouched, so its multiple-testing penalty is the number of finalists who sat it
+    r["dsr_exam"] = deflated_sharpe(r["sharpe"], len(ex), len(past) + 1, v, sk, ku)["dsr"]
+    r["dsr_dev_all_trials"] = deflated_sharpe(summarize(dev, d)["sharpe"], len(dev), len(trials), v, *skew_kurt(dev["net"]))["dsr"]
+    row = {"name": name, "sha": sha, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "hypothesis": m.HYPOTHESIS,
+           "trials_so_far": len(trials), "result": r}
+    with open(LOG, "a") as f:
+        f.write(json.dumps(row, default=float) + "\n")
+    print(json.dumps(r, indent=1, default=float))
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(HERE.parents[1] / "engine"))
+    main()

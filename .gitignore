@@ -6,6 +6,8 @@
 # Reference repo clones (NOTES.md is committed)
 research/*
 !research/NOTES.md
+!research/lab/
+research/lab/trials/*.lock
 
 # Python
 __pycache__/

@@ -1,0 +1,231 @@
+"""The original-research lab: data, a cost-aware tester, known-factor controls and the trial ledger.
+
+    from lab import load, test, gates
+    d = load()                       # dev data only (2016-2023)
+    r = test("my-idea-v1", weights, d, who="flows", hypothesis="...")
+
+Timing: ``weights`` on day t may use anything up to and including day t's close. They are traded at the
+**open of t+1** (``execution="open"``), or at the **close of t+1** (``"close"``), and held until changed.
+``execution="overnight"`` buys at the close of t+1 and sells at the next open; ``"intraday"`` buys at the
+open of t+1 and sells at that close. Every call to ``test`` is written to the trial ledger, good or bad.
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import time
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1] / "engine" / ".cache" / "research"
+TRIALS = HERE / "trials"
+ANN = np.sqrt(252)
+MAX_ABS_RET = 1.0  # a daily move above 100% is treated as a data error (bad split, reused ticker) and dropped
+BORROW = 0.005     # yearly borrow fee on shorts
+
+
+@dataclass
+class Data:
+    split: str
+
+    def _f(self, name: str) -> pd.DataFrame:
+        return pd.read_parquet(ROOT / "panel" / self.split / f"{name}.parquet")
+
+    open = cached_property(lambda s: s._f("open").astype(float))
+    high = cached_property(lambda s: s._f("high").astype(float))
+    low = cached_property(lambda s: s._f("low").astype(float))
+    close = cached_property(lambda s: s._f("close").astype(float))
+    volume = cached_property(lambda s: s._f("volume").astype(float))
+    vwap = cached_property(lambda s: s._f("vwap").astype(float))
+    trades = cached_property(lambda s: s._f("trades").astype(float))
+    adv = cached_property(lambda s: s._f("adv").astype(float))      # median $ volume, known at the previous close
+    rank = cached_property(lambda s: s._f("rank").astype(float))    # liquidity rank that day (1 = most traded)
+    member = cached_property(lambda s: s._f("member").astype(bool))
+    meta = cached_property(lambda s: s._f("meta"))
+
+    @cached_property
+    def stocks(self) -> pd.DataFrame:
+        """Tradable mask without ETFs."""
+        return self.member & ~self.meta["etf"].astype(bool).reindex(self.member.columns).to_numpy()
+
+    @cached_property
+    def ret(self) -> pd.DataFrame:
+        return _clean(self.close / self.close.ffill(limit=5).shift(1) - 1)
+
+    @cached_property
+    def gap(self) -> pd.DataFrame:  # previous close → open
+        return _clean(self.open / self.close.ffill(limit=5).shift(1) - 1)
+
+    @cached_property
+    def intra(self) -> pd.DataFrame:  # open → close
+        return _clean(self.close / self.open - 1)
+
+    @cached_property
+    def cost_bps(self) -> pd.DataFrame:
+        """One-way cost: 5 bps in the top 300 (the engine's floor), 8 to rank 600, 12 beyond."""
+        r = self.rank
+        return pd.DataFrame(np.select([r <= 300, r <= 600], [5.0, 8.0], 12.0), index=r.index, columns=r.columns)
+
+    @cached_property
+    def factors(self) -> pd.DataFrame:
+        return _factors(self)
+
+
+def _clean(x: pd.DataFrame) -> pd.DataFrame:
+    return x.where(x.abs() <= MAX_ABS_RET)
+
+
+def load() -> Data:
+    """The development data. The exam period (2024 on) is sealed; see ``exam.py``."""
+    return Data("dev")
+
+
+def neutral(score: pd.DataFrame, mask: pd.DataFrame, gross: float = 1.0, q: float | None = None) -> pd.DataFrame:
+    """Dollar-neutral weights from a score: rank-weighted, or the top/bottom quantile ``q`` equally weighted."""
+    s = score.where(mask)
+    p = s.rank(axis=1, pct=True)
+    w = p.sub(p.mean(axis=1), axis=0) if q is None else (p > 1 - q).astype(float) - (p <= q).astype(float)
+    w = w.where(s.notna(), 0.0)
+    pos, neg = w.clip(lower=0), w.clip(upper=0)
+    side = gross / 2
+    return pos.div(pos.sum(axis=1).replace(0, np.nan), axis=0).mul(side).fillna(0) \
+        + neg.div(-neg.sum(axis=1).replace(0, np.nan), axis=0).mul(side).fillna(0)
+
+
+def simulate(w: pd.DataFrame, d: Data, execution: str = "open", mult: float = 1.0) -> pd.DataFrame:
+    """Daily gross, cost, net and turnover of a weight matrix (fractions of the book)."""
+    w = w.reindex(index=d.close.index, columns=d.close.columns).fillna(0.0)
+    h = w.shift(1).fillna(0.0).where(d.open.notna() & d.close.notna(), 0.0)  # decided at t, traded on t+1
+    bps = d.cost_bps.fillna(12.0) * mult / 1e4
+    if execution == "open":
+        g = (h.shift(1).fillna(0) * d.gap.fillna(0)).sum(axis=1) + (h * d.intra.fillna(0)).sum(axis=1)
+        dw = h.diff().fillna(h).abs()
+    elif execution == "close":
+        g = (h.shift(1).fillna(0) * d.ret.fillna(0)).sum(axis=1)
+        dw = h.diff().fillna(h).abs()
+    elif execution == "overnight":
+        g = (h.shift(1).fillna(0) * d.gap.fillna(0)).sum(axis=1)
+        dw = 2 * h.abs()
+    elif execution == "intraday":
+        g = (h * d.intra.fillna(0)).sum(axis=1)
+        dw = 2 * h.abs()
+    else:
+        raise ValueError(execution)
+    cost = (dw * bps).sum(axis=1)
+    if execution in ("open", "close"):
+        cost += h.clip(upper=0).abs().sum(axis=1) * BORROW / 252
+    return pd.DataFrame({"gross": g, "cost": cost, "net": g - cost, "turnover": dw.sum(axis=1), "exposure": h.abs().sum(axis=1)})
+
+
+def sharpe(r: pd.Series) -> float:
+    r = r.dropna()
+    return float(r.mean() / r.std() * ANN) if len(r) > 20 and r.std() > 0 else float("nan")
+
+
+def _factors(d: Data) -> pd.DataFrame:
+    """Gross daily returns of the ideas everyone already knows, built on the same universe and timing."""
+    m, c, r = d.stocks, d.close.ffill(limit=5), d.ret
+    vol = r.rolling(63, min_periods=40).std()
+    ideas = {
+        "momentum": c.shift(21) / c.shift(252) - 1, "reversal_1w": -(c / c.shift(5) - 1),
+        "reversal_1m": -(c / c.shift(21) - 1), "low_vol": -vol, "size": -d.adv,
+        "high_52w": c / c.rolling(252, min_periods=126).max(), "max_effect": -r.rolling(21).max(),
+        "volume_shock": d.volume / d.volume.rolling(63, min_periods=40).mean(),
+    }
+    out = {"market": r["SPY"]}
+    for k, s in ideas.items():
+        out[k] = simulate(neutral(s, m, q=0.2), d)["gross"]
+    out["overnight_mkt"] = d.gap["SPY"]
+    return pd.DataFrame(out)
+
+
+def attribution(net: pd.Series, d: Data, lags: int = 5) -> dict:
+    """Regress on the known factors. ``alpha_t`` (Newey-West) says how much is genuinely new."""
+    f = d.factors.loc[:, d.factors.std() > 0]
+    j = pd.concat([net.rename("y"), f], axis=1, sort=True).dropna()
+    j = j[j["y"].ne(0).cummax()]
+    if len(j) < 250:
+        return {}
+    X = np.column_stack([np.ones(len(j)), j.drop(columns="y").to_numpy()])
+    y = j["y"].to_numpy()
+    XtX = np.linalg.pinv(X.T @ X)
+    b = XtX @ X.T @ y
+    e = y - X @ b
+    u = X * e[:, None]
+    S = u.T @ u
+    for k in range(1, lags + 1):
+        g = u[k:].T @ u[:-k]
+        S += (1 - k / (lags + 1)) * (g + g.T)
+    se = np.sqrt(np.clip(np.diag(XtX @ S @ XtX), 1e-18, None))
+    names = ["alpha", *j.columns.drop("y")]
+    return {"alpha_ann": float(b[0] * 252), "alpha_t": float(b[0] / se[0]), "r2": float(1 - e.var() / y.var()),
+            "resid_sharpe": float((b[0] / e.std()) * ANN),
+            "betas": {n: round(float(x), 3) for n, x in zip(names[1:], b[1:]) if abs(x) > 0.02}}
+
+
+def summarize(s: pd.DataFrame, d: Data) -> dict:
+    on = s["exposure"].gt(0).cummax()
+    s = s[on]
+    net = s["net"]
+    eq = (1 + net).cumprod()
+    to = s["turnover"].mean()
+    half = len(net) // 2
+    return {"start": str(net.index[0].date()), "end": str(net.index[-1].date()), "days": len(net),
+            "sharpe": sharpe(net), "sharpe_gross": sharpe(s["gross"]), "t": sharpe(net) * np.sqrt(len(net) / 252),
+            "ret_ann": float(net.mean() * 252), "vol_ann": float(net.std() * ANN), "max_dd": float((eq / eq.cummax() - 1).min()),
+            "turnover_day": float(to), "exposure": float(s["exposure"].mean()),
+            "breakeven_bps": float(s["gross"].mean() / to * 1e4) if to > 0 else float("nan"),
+            "sharpe_2x_cost": sharpe(s["gross"] - 2 * s["cost"]),
+            "sharpe_halves": [round(sharpe(net.iloc[:half]), 2), round(sharpe(net.iloc[half:]), 2)],
+            "by_year": {int(y): round(sharpe(g), 2) for y, g in net.groupby(net.index.year)},
+            **attribution(net, d)}
+
+
+def log_trial(row: dict) -> int:
+    TRIALS.mkdir(exist_ok=True)
+    p = TRIALS / f"{row['who']}.jsonl"
+    with open(TRIALS / ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        n = sum(1 for f in TRIALS.glob("*.jsonl") for _ in open(f)) + 1
+        with open(p, "a") as f:
+            f.write(json.dumps({"n": n, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **row}, default=float) + "\n")
+    return n
+
+
+def test(name: str, w: pd.DataFrame, d: Data, who: str, hypothesis: str, execution: str = "open",
+         show: bool = True, extra: dict | None = None) -> dict:
+    """Simulate, summarize, attribute and log one trial. Returns the summary (``series`` holds the daily rows)."""
+    if d.split != "dev":
+        raise PermissionError("only the dev split can be tested here")
+    s = simulate(w, d, execution)
+    if not s["exposure"].gt(0).any():
+        raise ValueError(f"{name}: the weights are empty")
+    r = summarize(s, d)
+    n = log_trial({"who": who, "name": name, "hypothesis": hypothesis, "execution": execution, **(extra or {}), **r})
+    if show:
+        print(f"[trial {n}] {name}: Sharpe {r['sharpe']:.2f} net / {r['sharpe_gross']:.2f} gross / {r['sharpe_2x_cost']:.2f} at 2x cost"
+              f" | t {r['t']:.1f} | alpha t {r.get('alpha_t', float('nan')):.1f} (R2 {r.get('r2', float('nan')):.2f})"
+              f" | ret {r['ret_ann']:.1%} dd {r['max_dd']:.1%} | turnover {r['turnover_day']:.2f}/day, breakeven {r['breakeven_bps']:.1f} bps"
+              f" | halves {r['sharpe_halves']} | years {r['by_year']}")
+    return {**r, "series": s}
+
+
+def gates(r: dict) -> list[str]:
+    """What still stops a dev result from being a finalist (empty list = it may request the exam)."""
+    bad = []
+    if not r["sharpe"] > 1.0:
+        bad.append("net Sharpe ≤ 1.0")
+    if not r["sharpe_2x_cost"] > 0.3:
+        bad.append("Sharpe at 2x cost ≤ 0.3")
+    if not r.get("alpha_t", 0) > 3.0:
+        bad.append("alpha t vs known factors ≤ 3")
+    if min(r["sharpe_halves"]) < 0.4:
+        bad.append("one half of the sample is weak")
+    if r["max_dd"] < -0.15:
+        bad.append("drawdown over 15%")
+    return bad
