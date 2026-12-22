@@ -19,7 +19,7 @@ import requests
 
 OUT = Path(__file__).resolve().parents[2] / "engine" / ".cache" / "research"
 DATA = "https://data.alpaca.markets"
-START, END = "2016-01-01", "2026-12-19"
+START, END = "2016-01-01", os.environ.get("LAB_END", "2026-12-19")  # LAB_END: first day not included
 PER_MIN = 150
 _lock, _next = threading.Lock(), [0.0]
 _s = requests.Session()

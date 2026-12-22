@@ -1,7 +1,7 @@
 """The sealed exam: each finalist gets one run on 2024-2026, data no researcher has looked at.
 
     python research/lab/exam.py check <name>    # look-ahead audit on dev data (repeatable)
-    python research/lab/exam.py sit <name>      # the one exam attempt, recorded in exam_log.jsonl
+    python research/lab/exam.py sit <name>      # the one exam attempt, recorded in the database (research_exams) and exam_log.jsonl
 
 A finalist is ``finalists/<name>.py`` with ``HYPOTHESIS``, ``EXECUTION`` and ``weights(d) -> DataFrame``. All
 parameters are frozen in the file. Changing the file after the exam does not buy a second attempt.
@@ -16,7 +16,7 @@ import time
 
 import numpy as np
 import pandas as pd
-from lab import HERE, TRIALS, Data, load, simulate, summarize
+from lab import HERE, Data, load, simulate, summarize
 
 LOG = HERE / "exam_log.jsonl"
 EXAM_START = "2024-01-01"
@@ -62,24 +62,32 @@ def main() -> None:
         raise SystemExit("FAILED: the weights use future data")
     if cmd != "sit":
         return
-    past = [json.loads(x) for x in LOG.read_text().splitlines()] if LOG.exists() else []
-    if any(p["name"] == name for p in past):
-        raise SystemExit(f"{name} already sat the exam: {[p for p in past if p['name'] == name][0]['result']}")
+    import ledger
+
+    past = ledger._rest("GET", "research_exams?select=name,sha,at,result&order=at")
+    seen = [p for p in past if name == p["name"] or sha == p["sha"]]
+    if seen:
+        raise SystemExit(f"{name} already sat the exam: {seen[0]['result']}")
+    ledger.pull()
     from quant.validation.dsr import deflated_sharpe
     from quant.validation.metrics import skew_kurt
 
-    trials = [json.loads(x) for f in TRIALS.glob("*.jsonl") for x in open(f)]
+    trials = ledger.local()
     d = Data("exam")
     s = simulate(m.weights(d), d, m.EXECUTION)
     dev, ex = s.loc[:"2023-12-31"], s.loc[EXAM_START:]
     r = summarize(ex, d)
     sk, ku = skew_kurt(ex["net"])
-    v = float(np.nanvar([t["sharpe"] for t in trials])) if len(trials) > 2 else 0.25
+    v = float(np.nanvar([np.nan if t.get("sharpe") is None else t["sharpe"] for t in trials])) if len(trials) > 2 else 0.25
     # the exam itself is untouched, so its multiple-testing penalty is the number of finalists who sat it
     r["dsr_exam"] = deflated_sharpe(r["sharpe"], len(ex), len(past) + 1, v, sk, ku)["dsr"]
     r["dsr_dev_all_trials"] = deflated_sharpe(summarize(dev, d)["sharpe"], len(dev), len(trials), v, *skew_kurt(dev["net"]))["dsr"]
     row = {"name": name, "sha": sha, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "hypothesis": m.HYPOTHESIS,
            "trials_so_far": len(trials), "result": r}
+    # the database accepts one row per name, so this is the moment the attempt is used up
+    ledger._rest("POST", "research_exams", headers={"Prefer": "return=minimal"},
+                 json={"name": name, "sha": sha, "hypothesis": m.HYPOTHESIS,
+                       "result": ledger.clean(json.loads(json.dumps({**r, "trials_so_far": len(trials)}, default=float)))})
     with open(LOG, "a") as f:
         f.write(json.dumps(row, default=float) + "\n")
     print(json.dumps(r, indent=1, default=float))

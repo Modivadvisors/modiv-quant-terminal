@@ -39,3 +39,4 @@ web/lib/mock-data.json
 .DS_Store
 .idea/
 .vscode/
+research/lab/trials/_remote.jsonl

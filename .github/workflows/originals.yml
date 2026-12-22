@@ -1,0 +1,129 @@
+# Original-research lab (D-053). Runs one researcher script on the lab's data, or refreshes the data.
+#   mode=test : script under research/lab/work/ or notes; development data only, no market-data keys
+#   mode=check: look-ahead audit of finalists/<name>.py
+#   mode=exam : the single sealed 2024+ sitting of finalists/<name>.py (the database allows one per name)
+#   mode=data : download and rebuild the panels (also every Saturday)
+# It never trades, never touches capital, and prints results to the log for the daily research session.
+name: originals
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test, check, exam or data"
+        required: true
+        default: "test"
+        type: choice
+        options: [test, check, exam, data]
+      target:
+        description: "test: script path, e.g. research/lab/work/daily/x.py · check/exam: finalist name"
+        required: false
+        default: ""
+  schedule:
+    - cron: "23 6 * * 6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: originals-${{ inputs.mode == 'test' && github.run_id || inputs.mode || 'data' }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      MODE: ${{ inputs.mode || 'data' }}
+      TARGET: ${{ inputs.target }}
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check the target
+        run: |
+          case "$MODE" in
+            test) [[ "$TARGET" =~ ^research/lab/work/[A-Za-z0-9_/-]+\.py$ ]] ;;
+            check|exam) [[ "$TARGET" =~ ^[A-Za-z0-9_-]+$ ]] ;;
+            data) true ;;
+          esac
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.11"
+      - name: Virtualenv cache
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: engine/.venv
+          key: venv-lab-${{ runner.os }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('engine/pyproject.toml', 'research/lab/requirements.txt') }}
+      - name: Install
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv engine/.venv
+          engine/.venv/bin/pip install --quiet --upgrade pip
+          engine/.venv/bin/pip install --quiet -e engine -r research/lab/requirements.txt
+      - name: Development data
+        if: env.MODE != 'data'
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/.cache/research/panel/dev
+          key: lab-dev-${{ github.run_id }}
+          restore-keys: lab-dev-
+          fail-on-cache-miss: true
+      - name: Exam data (exam mode only)
+        if: env.MODE == 'exam'
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/.cache/research/panel/exam
+          key: lab-exam-${{ github.run_id }}
+          restore-keys: lab-exam-
+          fail-on-cache-miss: true
+      - name: Earlier trials
+        if: env.MODE != 'data'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: cd research/lab && ../../engine/.venv/bin/python ledger.py pull
+      - name: Test
+        if: env.MODE == 'test'
+        run: PYTHONPATH="$PWD/research/lab:$PWD/engine" timeout 60m engine/.venv/bin/python "$TARGET"
+      - name: Look-ahead audit
+        if: env.MODE == 'check'
+        run: cd research/lab && ../../engine/.venv/bin/python exam.py check "$TARGET"
+      - name: Exam
+        if: env.MODE == 'exam'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: cd research/lab && ../../engine/.venv/bin/python exam.py sit "$TARGET"
+      - name: Record every trial (also when the script failed halfway)
+        if: always() && env.MODE == 'test'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: cd research/lab && ../../engine/.venv/bin/python ledger.py push
+      - name: Download and rebuild
+        if: env.MODE == 'data'
+        env:
+          ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+        run: |
+          export LAB_END="$(date -u +%F)"
+          engine/.venv/bin/python research/lab/fetch.py assets
+          engine/.venv/bin/python research/lab/fetch.py daily
+          engine/.venv/bin/python research/lab/build.py
+          du -sh engine/.cache/research/panel/*
+      - name: Save development data
+        if: env.MODE == 'data'
+        uses: actions/cache/save@v4
+        with:
+          path: engine/.cache/research/panel/dev
+          key: lab-dev-${{ github.run_id }}
+      - name: Save exam data
+        if: env.MODE == 'data'
+        uses: actions/cache/save@v4
+        with:
+          path: engine/.cache/research/panel/exam
+          key: lab-exam-${{ github.run_id }}

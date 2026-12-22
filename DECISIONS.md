@@ -441,3 +441,12 @@ Format: **D-NNN (date): decision.** Reason.
 - **D-052 (2026-12-22): trading reopens for the holidays (Kai).** The pause, planned as Dec 19 – Jan 3, ends after
   Dec 21; the first session back is Tue Dec 22. NYSE holidays and early closes still apply through the calendar.
   Set in the DB (`settings.test_pauses`) and in `config.yaml`.
+- **D-053 (2026-12-22): an original-research lab and a daily research session (Kai).** Beside the search over known
+  strategy families, the firm now develops its own models from a mechanism up (`research/lab/`, rules in its README).
+  Data: the 1,000 most-traded US stocks and ETFs of each day since 2016, delisted names included. Researchers see
+  2016–2023 only. 2024 onward is a sealed exam: one sitting per finalist, enforced by the database. Every test goes to
+  the append-only `research_trials` table. Finalists need a net Sharpe above 1, alpha t above 3 after ten known factors,
+  and an independent rebuild. A pass earns the engine's normal backtest, a shadow seat and a board pitch, never capital
+  directly; no promotion gate changes. Signals stay pure code: Claude designs models, no model output comes from an LLM.
+  `originals.yml` runs the tests in GitHub Actions, so keys and exam data never reach a session. A scheduled Claude task
+  works on it every evening for at least 30 minutes (playbook §3b).

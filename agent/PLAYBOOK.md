@@ -38,7 +38,7 @@ subagent on the other tier with the Agent tool's `model` option.
 2. At the nightly meeting the PM pitches the best shadow strategies to the board (see below).
 3. With 3 of 5 votes, insert `board_decisions` (`kind = 'approve_strategy'`, `status = 'approved'`).
    The next trade run applies it if compliance passes: the strategy is still in shadow, a capital slot is
-   free (6 at most), and its backtest correlation with current holders is under the limit. It starts in
+   free (12 at most, `config.board`), and its backtest correlation with current holders is under the limit. It starts in
    **probation** (25% size for 20 sessions), then goes **live** at full size if its live results match
    the backtest.
 4. The risk officer can still cut any strategy on its statistical stop. The board can revoke one
@@ -106,15 +106,17 @@ can (§4):
 - The hourly and midday logs.
 - Issues and fixes.
 - The regime.
+- Original research since the last meeting (`research/lab/LOG.md`): the question, the result, the next step.
 - What's next (calendar, events, checkpoints, the pause).
 
 **4. Pitches for the board.**
-- **Strategy pitches** (0–3). Take the strongest shadow strategies from tonight's report:
+- **Strategy pitches** (0–3). First, any original strategy that passed its sealed exam (`research_exams`, §3b) and is in
+  shadow. Then the strongest shadow strategies from tonight's report:
   - backtest metrics: OOS Sharpe, DSR, PBO, max DD, trades;
   - shadow (live-price) results so far;
   - correlation with holders;
   - what it does and why it should work;
-  - capacity: capital slots free out of 6.
+  - capacity: capital slots free out of 12.
   Also pitch a `revoke_strategy` for a holder that's clearly broken.
 - **Idea pitches** (0–3): single stocks for the idea book (`council_pitches`).
   - Data-backed thesis, `entry_limit` ≤ close × 1.01, stop at 1.5–2.5 × ATR, reward-to-risk ≥ 2,
@@ -166,6 +168,39 @@ account, to himself).
      `quant.reports.email.md_to_html`.
 - `body`: a plain-text version of parts 1–2.
 - Keep it easy to skim on a phone: plain words, and jargon explained in a few words.
+
+## 3b. Daily original research (9:17 pm ET, every day; at least 30 minutes of real work) (D-053)
+
+The research department looks for the firm's **own** edge. The rules are in `research/lab/README.md` and bind this
+session. The data and the keys stay in GitHub Actions; you write the ideas and read the results.
+
+1. **Catch up (5 min).** Read `research/lab/README.md`, `research/lab/LOG.md` (the running diary: open questions, dead
+   ends, next steps), the notes it points to, and the last trials:
+   `select at, who, name, result->>'sharpe' sharpe, result->>'alpha_t' alpha_t from research_trials order by id desc limit 40`.
+   Never repeat a dead end without a new reason.
+2. **Pick one question.** Continue the best open thread, or start a new one from a mechanism: who must trade, who is
+   slow, who is paid to carry a risk. At least once a week read a new paper or a new field (search the web; arxiv.org is
+   open) and write down what it adds.
+3. **Theory before data.** Write the maths, the predicted sign and size, and a placebo in `research/lab/notes/<topic>.md`.
+4. **Test.** Put a script in `research/lab/work/daily/<date>_<topic>.py` (use `load`, `neutral`, `test`, `gates`; several
+   related tests per script; `who="daily"`), commit and push, then:
+   `gh workflow run originals.yml -f mode=test -f target=<path>`, `gh run watch <id>`, `gh run view <id> --log`.
+   Look, think, refine, and go again: two to five rounds in a session. Every trial lands in `research_trials` by itself.
+5. **A candidate that passes `gates()`:** freeze it as `research/lab/finalists/<name>.py`. Run `mode=check` (look-ahead
+   audit). Then start one subagent as the **red team**: it gets only the hypothesis and the lab rules, rebuilds the
+   strategy from scratch, and tries to kill it (placebos, parameter shifts of ±25%, removing the best 1% of days, the
+   most liquid 300 names only, costs ×2, delayed execution). Only if it survives, run `mode=exam`, once. The database
+   refuses a second sitting. Never edit a finalist after its exam, and never submit a near-copy under another name.
+6. **A strategy that passes the exam** (exam net Sharpe > 0.7, still positive at double cost, drawdown < 15%): build it
+   in the engine as a strategy family with tests, so the official walk-forward backtest runs on it (its trials count),
+   then seat it in shadow and pitch it at the next nightly meeting with the evidence *and the case against it*. If the
+   build doesn't fit in tonight's session, write the plan in `LOG.md` and do it tomorrow first.
+7. **Write the diary.** Add tonight's entry at the top of `research/lab/LOG.md`: the question, what was tried (with trial
+   counts), what was learned, dead ends, and the exact next step. Commit and push. Insert one line in `events_log`
+   (level INFO, category research, message "original research: …") for the nightly email.
+
+A night with no edge is normal and is reported as such. Never loosen a gate, hide a trial, look at 2024+ data outside
+the exam, or call a backtest an edge. Without GitHub access, do steps 1–3 and 7 as far as possible and say what is missing.
 
 ## 4. Engineering (Kai approved: fix, test, push)
 - **A transient failure:** re-run it (`gh run rerun <id>`, or `gh workflow run <file> --ref main`).

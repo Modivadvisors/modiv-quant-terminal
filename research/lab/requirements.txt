@@ -1,0 +1,7 @@
+statsmodels
+networkx
+numba
+arch
+hmmlearn
+PyWavelets
+scikit-learn
