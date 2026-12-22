@@ -195,6 +195,46 @@ def test_every_base_strategy_runs_is_causal_and_valid(rmd):
         assert res["ok"], f"{s.name}: {res}"
 
 
+def _at_their_high(md: MarketData, n_high: int) -> tuple[MarketData, list[str]]:
+    """``n_high`` US stocks rise every day, so all sit exactly at their 1-year high; the others stay about 5% below theirs."""
+    us = md.group("us_stock")
+    close = md.close.copy()
+    t = np.arange(len(md.dates))
+    for i, sym in enumerate(us):
+        close[sym] = 100 * 1.001 ** t if i % 2 == 0 and i // 2 < n_high else np.where(t % 20 == 0, 100.0, 95.0 - i / 100)
+    out = MarketData(md.open, md.high, md.low, close, md.volume, md.close_raw, md.meta, md.aux, md.macro)
+    return out, [x for i, x in enumerate(us) if i % 2 == 0 and i // 2 < n_high]
+
+
+@pytest.mark.parametrize("n_high", [3, 4, 5])  # from 4 on, the average rank passes n=2 and used to drop every tied name
+def test_high52_holds_every_stock_tied_at_its_high(rmd, n_high):
+    """D-061: more stocks at their 1-year high than slots: all are held in smaller slices, whatever the list order."""
+    md, top = _at_their_high(rmd, n_high)
+    s = FAMILIES["high52"].make({"n": 2, "min_ratio": 0.85}, ["us_stock"])
+    w = s.generate_signals(md)
+    last = w.iloc[-1]
+    assert len(top) == n_high and sorted(last.index[last > 0]) == sorted(top)
+    assert np.allclose(last[top], 1 / n_high)
+    pd.testing.assert_frame_equal(w, s.generate_signals(_shuffled(md, 3))[md.symbols])
+
+
+def test_high52_without_excess_ties_fills_its_slots_with_the_closest(rmd):
+    md, top = _at_their_high(rmd, 2)
+    last = FAMILIES["high52"].make({"n": 3, "min_ratio": 0.85}, ["us_stock"]).generate_signals(md).iloc[-1]
+    assert set(top) < set(last.index[last > 0]) and np.allclose(last[last > 0], 1 / 3) and (last > 0).sum() == 3
+
+
+def test_high52_tie_rule_keeps_the_seated_ids():
+    """Kai's live strategy (D-055) and its shadow sibling keep their ids, so their seats and records stay attached."""
+    from quant.strategies.registry import from_spec
+
+    path = [{"from": d, "params": {"n": 15, "min_ratio": 0.85}} for d in ("2025-01-01", "2025-07-01", "2026-01-01", "2026-07-01")]
+    live = {"kind": "family", "family": "high52", "params": {"n": 15, "min_ratio": 0.85}, "universe": ["us_stock"],
+            "walk_forward": True, "wf_meta": {"exit_rules": {"rebalance": "monthly", "walk_forward_path": path}}}
+    shadow = {"kind": "family", "family": "high52", "params": {"n": 10, "min_ratio": 0.9}, "universe": ["us_stock"]}
+    assert [from_spec(x, load_config()).id for x in (live, shadow)] == ["high52-66a79029", "high52-a93fa6f2"]
+
+
 def test_strategy_ids_are_deterministic():
     a = FAMILIES["trend_ma"].make({"fast": 20, "slow": 50, "atr_k": 3}, ["us_etf"])
     b = FAMILIES["trend_ma"].make({"fast": 20, "slow": 50, "atr_k": 3}, ["us_etf"])

@@ -213,3 +213,30 @@ situation as found on this date. Re-check before acting on any of them.
 - **TFSA:** frequent trading inside a TFSA can be treated as carrying on a business, which makes the
   gains taxable (Canadian Western Trust v. The King, Tax Court of Canada; EY TaxMatters, July 2023).
   The report states this as general information and points to a tax professional.
+
+## QuanterLab: outside check of simple rules (checked 2026-12-22, connector on Kai's account)
+
+- **What it is:** a hosted backtester (daily bars, fills at the day's close, rounded figures, no orders). It ran only from a
+  new session; reports open to anyone with the link, so no original idea is sent to it.
+- **Limits found:** asked for a fixed rule over 10 years, it tuned the rule on earlier data and tested the last 1 or 3 years.
+  Its Donchian channel stops at 100 days and a condition can't scale a column, so the 52-week-high rule can't be run.
+  It doesn't state its costs.
+- **Cross-check:** its chosen settings, rerun on our adjusted prices over about the same dates (close fills, 10 bps a side):
+
+  | Rule | Test | QuanterLab return / Sharpe / worst drop / trades | Ours |
+  |---|---|---|---|
+  | SPY RSI(2) <7, >62 | 1 y | +8% / 0.9 / −7% / 10 | +9.7% / 1.1 / −6.1% / 10 |
+  | SPY RSI(3) <7.75, >70 | 1 y | +6% / 0.8 / −4% / 2 | +6.5% / 0.9 / −3.7% / 2 |
+  | SPY SMA 211 in, 112 out | 1 y | −2% / −0.1 / −9% / 15 | −3.2% / −0.2 / −10.3% / 18 |
+  | GLD SMA 101 in, 123 out | 1 y | −13% / −0.5 / −28% / 10 | −11.2% / −0.4 / −27.5% / 9 |
+  | SPY RSI(2) <8, >71 | 3 y | +33% / 1.0 / −8% / 31 | +35.5% / 1.1 / −8.2% / 30 |
+  | SPY RSI(2) <8, >77 | 3 y | +22% / 0.6 / −16% / 29 | +25.8% / 0.7 / −15.8% / 29 |
+
+  Holding SPY: +7% and +54% there, +7.6% and +59.5% here. Leaving out dividends would explain that gap; not confirmed.
+  Two runs are left out: one had an extra sell condition (+27% there, +46% for the plain rule here), and one RSI(4) run
+  whose settings could not be reproduced (37 trades there, 4 here). This checks price data and return arithmetic in a
+  standalone script, not the engine's own backtester.
+- **Pairs scan** (S&P 500, 3 years, default filters): 3 of 126,253 pairs passed: KEY/RF, RF/TFC, KEY/PNC. None of these
+  banks is in `universe.yaml`. GS/MS, which we already test, failed only at the spread Hurst filter (0.47 against 0.45).
+  Passing a scan of that many pairs is not evidence of a profit; nothing was added.
+- No result here counts toward a promotion gate or a board vote.
