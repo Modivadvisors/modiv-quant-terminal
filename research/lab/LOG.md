@@ -8,8 +8,8 @@ Newest first. Each entry: the question, what was tried, what was learned, dead e
 **Learned.** (1) The signals really are different (mean correlation 0.05), but netting saves only 8% of the cost. (2) All six are positive *before* costs on data they never saw;
 month-end stock reversal has gross t 3.3 there. So the effects exist and trading costs take them. (3) Sizing by past volatility breaks sleeves that are often out of the market.
 **Dead end:** re-mixing or re-sizing these six on 2016-2023.
-**Next step (before thread 1 below):** measure real half-spreads by liquidity bucket and time of day from historical quotes, sample fixed in advance (section 8 of the note).
-The cost assumptions change only with Kai's yes.
+**Next step for the daily session:** thread 1 below. Measuring real half-spreads from historical quotes (section 8 of the note) needs market-data keys, which cloud tests don't
+have, and Kai's yes, so it is **not** a job for the daily session. The cost assumptions stay as they are.
 
 ## 2026-12-22: opening night. Six programmes, no finalist
 **Question.** Is there a tradeable edge in 2016-2023, after realistic costs and beyond ten known factors, in: forced flows, links between
