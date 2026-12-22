@@ -487,13 +487,21 @@ Format: **D-NNN (date): decision.** Reason.
   down first, never making a pass mark easier. Kai hears from us once a night, plus at once if something breaks and trading is
   paused. `.claude/settings.json` lets sessions on this repo work without a prompt per command. Unchanged: no real money, no higher risk
   limits, no secrets in the open, the kill switch and the test calendar stay with Kai.
+- **D-059 (2026-12-22): tests charge measured trading costs (Kai).** Measured from historical best bid/ask quotes at 09:45 New York, 2016-2023;
+  the charge is the upper 95% bound of the mean half-spread plus 1 bp. A side: US stocks 6.5 bps (HSY, PAYX, YUM 9.5), Canadian companies in New York
+  5, the eleven biggest funds 2, other funds 4, FLCA 13. This replaces max(5 bps, half an estimated spread): the estimate was noise for liquid names
+  (NVDA 121 bps, GLD 43, SPY 1). The old rule stays for symbols without a measurement; market impact and the 2x stress test are unchanged. The average
+  charge over the 127 symbols falls from 10.2 to 5.5 bps. Effect on the 18 seated daily strategies: Sharpe since 2018 changes by -0.03 to +0.13, median +0.02;
+  the live one goes from 0.86 to 0.87. No promotion gate changed. Stored results update at each strategy's next evaluation. The lab
+  charges by liquidity rank: 6.5 / 9.5 / 13.5 / 21.5.
 - **D-060 (2026-12-22): a market-wide signal decides when to hold, never which symbols (generator bug, fixed).** Generated
   strategies ranked names by their lead signal. When that signal is one number for the whole market (yield curve, VIX, oil,
   calendar flags), every name tied and the first columns of our list won: `generated-c028ef39` only ever held XLK, XLF and XLE.
-  - *Size, measured:* each of the 584 stored generated strategies was rebuilt on real prices with the list reversed (stand-ins for
-    the three FRED series, which need a key; that doesn't matter for ties). The weights of 264 changed: 250 with a market-wide signal (241 rules, 9 rankings) and 14 with ordinary ties (such as 0/1 breakout flags or closes
-    exactly at the day's high). 8 held shadow seats, 21 were already retired, 235 never had a seat. None held capital. One more,
-    `generated-fa8290a4` (retired), uses a basket that no longer exists and can't be rebuilt.
+  - *Size, measured:* each of the 584 stored generated strategies was rebuilt on real prices with the list reversed
+    (stand-ins for the three FRED series, which need a key; that doesn't matter for ties). The weights of 264 changed:
+    250 with a market-wide signal (241 rules, 9 rankings) and 14 with ordinary ties (such as 0/1 breakout flags or
+    closes exactly at the day's high). 8 held shadow seats, 21 were already retired, 235 never had a seat. None held
+    capital. One more, `generated-fa8290a4` (retired), uses a basket that no longer exists and can't be rebuilt.
   - *Rule now:* names tied at the cut-off are all held and share the same total exposure in smaller slices, sized as the genome
     says (`size_positions(share_ties=True)`, every generated strategy). A market-wide signal can't be a RANK key: it is no longer
     generated, and a stored one is refused.

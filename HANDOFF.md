@@ -139,7 +139,7 @@ The strict "Day 0" bar (OOS Sharpe > 1, DSR > 0.95, PBO < 0.3, DD < 15%, ≥ 40 
 that nothing passed. That is why the looser screen plus forward shadow evidence exists (D-033).
 
 **Validation rules:** no look-ahead (signal on bar t, fill at t+1); walk-forward with OOS covering 2020
-and 2022; costs of at least 5 bps per side plus market impact; a re-run at 2× costs (fails = FRAGILE);
+and 2022; costs as measured from quotes (US stocks 6.5 bps per side, the main ETFs 2, D-059) plus market impact; a re-run at 2× costs (fails = FRAGILE);
 DSR and PBO (CSCV, S=16).
 
 **Allocator:** up to **12** strategies hold capital at once (D-046). Weights are inverse-volatility,
@@ -194,7 +194,7 @@ Strategy records: 1 live, 5 shadow, 115 retired.
 | Gap fade | 9 | −0.18 | 0 |
 | Intraday momentum | 9 | −0.54 | 0 |
 
-They have small gross edges, but trading about once a day pays the 5 bps cost floor every time, and
+They have small gross edges, but trading about once a day paid the cost every time (at least 5 bps a side then), and
 that eats the edge. They stay in the library so research keeps testing them. No bar was lowered.
 
 ### Ideas discussed but not built

@@ -4,7 +4,8 @@ One-way cost of trading a symbol, as a fraction of the traded notional:
 
     cost = slippage + impact + commission / notional
 
-* US: slippage = max(5 bps, ½ spread); commission $0.
+* US: slippage = the half-spread measured for the symbol or its group, plus a margin (D-059). Without a
+  measurement: max(5 bps, ½ spread). Commission $0.
 * CA: slippage = max(8 bps, ½ spread) (+5 bps when filling on delayed quotes); commission $0,
   with a $4.95/trade scenario.
 * Impact (square-root law, as in ML4T ch.18): η · σ_daily · √participation, applied only when the
@@ -29,9 +30,18 @@ class CostModel:
     markets: pd.Series  # per symbol: "US" | "CA"
     multiplier: float = 1.0
     ca_commission: float | None = None  # override for the $4.95 scenario
+    groups: pd.Series | None = None  # per symbol: us_stock | us_etf | ca_stock | ca_etf
 
     def _side(self, m: str) -> dict:
         return self.cfg["costs"]["us" if m == "US" else "ca"]
+
+    def measured_bps(self, sym: str) -> float | None:
+        """The measured one-way cost of a US-listed symbol: its own number first, then its group's."""
+        us = self.cfg["costs"]["us"]
+        own = us.get("measured_slippage_symbols", {}).get(sym)
+        if own is not None or self.groups is None:
+            return own
+        return us.get("measured_slippage_bps", {}).get(self.groups.get(sym))
 
     def slippage_bps(self, delayed: pd.Series | None = None) -> pd.Series:
         """Per-symbol one-way slippage in bps (before the stress multiplier)."""
@@ -39,7 +49,9 @@ class CostModel:
         for sym, m in self.markets.items():
             side = self._side(m)
             half = float(self.spreads_bps.get(sym, np.nan)) / 2
-            bps = max(side["min_slippage_bps"], half if np.isfinite(half) else 0.0)
+            bps = self.measured_bps(sym) if m == "US" else None
+            if bps is None:
+                bps = max(side["min_slippage_bps"], half if np.isfinite(half) else 0.0)
             if m == "CA" and delayed is not None and bool(delayed.get(sym, False)):
                 bps += side["delayed_extra_bps"]
             out[sym] = bps
@@ -95,15 +107,15 @@ class CostModel:
 
     def stressed(self) -> CostModel:
         return CostModel(self.cfg, self.spreads_bps, self.markets,
-                         self.multiplier * self.cfg["costs"]["stress_multiplier"], self.ca_commission)
+                         self.multiplier * self.cfg["costs"]["stress_multiplier"], self.ca_commission, self.groups)
 
 
 def build_cost_model(cfg: dict, meta: pd.DataFrame, spreads_bps: pd.Series | None = None) -> CostModel:
-    """Cost model with measured spreads where available, else per-group defaults from config."""
+    """Cost model: measured costs from config; ``spreads_bps`` (estimates) and the default spreads cover the rest."""
     defaults = cfg["costs"]["default_spread_bps"]
     sp = {}
     for sym, row in meta.iterrows():
         key = f"{'us' if row['market'] == 'US' else 'ca'}_{row['asset_type']}"
         v = None if spreads_bps is None else spreads_bps.get(sym)
         sp[sym] = float(v) if v is not None and np.isfinite(v) else float(defaults.get(key, 10.0))
-    return CostModel(cfg, pd.Series(sp), meta["market"])
+    return CostModel(cfg, pd.Series(sp), meta["market"], groups=meta.get("group"))

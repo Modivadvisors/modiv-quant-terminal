@@ -63,16 +63,28 @@ def test_full_sample_normalization_is_leaky(market):
 
 def test_costs_round_trip(market, cfg):
     md = market
-    cm = build_cost_model(cfg, md.meta)  # US min slippage 5 bps (default spreads are below 10 bps)
+    cm = build_cost_model(cfg, md.meta)  # US stocks pay the measured 6.5 bps
     t = pd.DataFrame(0.0, index=md.dates, columns=md.symbols)
     t.loc[md.dates[10]:md.dates[19], "AAA"] = 1.0  # one round trip
     free = run_backtest(md, t)
     paid = run_backtest(md, t, cm)
-    assert paid.costs.sum() == pytest.approx(2 * 5 / 1e4, rel=1e-9)  # buy + sell at 5 bps each
+    assert paid.costs.sum() == pytest.approx(2 * 6.5 / 1e4, rel=1e-9)  # buy + sell at 6.5 bps each
     assert paid.equity.iloc[-1] < free.equity.iloc[-1]
     stressed = run_backtest(md, t, cm.stressed())
     assert stressed.costs.sum() == pytest.approx(2 * paid.costs.sum())
     assert paid.n_trades == 1 and paid.trades.iloc[0]["bars"] == 10
+
+
+def test_measured_costs_beat_estimates_and_unmeasured_symbols_keep_the_old_rule(cfg):
+    us = cfg["costs"]["us"]
+    meta = pd.DataFrame({"market": "US", "asset_type": ["etf", "etf", "stock", "stock", "stock"],
+                         "group": ["us_etf", "us_etf", "us_stock", "us_stock", "new_group"]}, index=["SPY", "SMH", "NVDA", "YUM", "NEW"])
+    noisy = pd.Series({"SPY": 1.0, "SMH": 150.0, "NVDA": 121.0, "YUM": 1.0, "NEW": 40.0})
+    slip = build_cost_model(cfg, meta, noisy).slippage_bps()
+    assert slip["SPY"] == us["measured_slippage_symbols"]["SPY"] and slip["SMH"] == us["measured_slippage_bps"]["us_etf"]
+    assert slip["NVDA"] == us["measured_slippage_bps"]["us_stock"] < slip["YUM"]
+    assert slip["NEW"] == 20.0  # not measured: half its estimated spread
+    assert (build_cost_model(cfg, meta.drop(columns="group"), noisy * 0).slippage_bps()[["SMH", "NVDA"]] == us["min_slippage_bps"]).all()
 
 
 def test_ca_cost_floor_and_commission_scenario(market, cfg):

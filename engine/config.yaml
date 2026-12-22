@@ -70,6 +70,11 @@ monitor:
 costs:
   us:
     commission_per_trade: 0.0
+    # Measured half-spreads at 09:45 New York, 2016-2023, upper 95% bound + 1 bp (D-059, research/lab/notes/costs.md).
+    # A symbol's own number comes first, then its group's. Anything without a measurement pays max(min_slippage_bps, half its spread).
+    measured_slippage_bps: {us_stock: 6.5, ca_stock: 5.0, us_etf: 4.0, ca_etf: 4.0}
+    measured_slippage_symbols: {SPY: 2.0, IWM: 2.0, EFA: 2.0, EEM: 2.0, VNQ: 2.0, TLT: 2.0, IEF: 2.0, LQD: 2.0, HYG: 2.0,
+                                EWC: 2.0, GLD: 2.0, FLCA: 13.0, HSY: 9.5, PAYX: 9.5, YUM: 9.5}
     min_slippage_bps: 5.0
     impact_threshold_participation: 0.01   # impact applies above 1% of avg 15-min volume
     impact_eta: 0.10                       # sqrt-impact coefficient: eta * sigma_daily * sqrt(participation)
