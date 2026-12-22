@@ -330,6 +330,12 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
             maybe_write_verdict(ctx, md)
         except Exception as exc:
             log.warn("report", "Verdict check failed", error=str(exc))
+        try:  # picture + walkthrough of any new strategy, for tonight's email (D-054)
+            from quant.reports.cards import make_cards
+
+            make_cards(ctx, md, cands, bars15)
+        except Exception as exc:
+            log.warn("report", "Strategy cards failed", error=str(exc))
     top = scoreboard.table(scores)[:3]
     return {"mode": "lab" if lab else "research", "candidates": len(cands),
             "passed": sum(1 for e in evals.values() if e.get("passed")),

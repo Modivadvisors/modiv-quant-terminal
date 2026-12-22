@@ -450,3 +450,11 @@ Format: **D-NNN (date): decision.** Reason.
   directly; no promotion gate changes. Signals stay pure code: Claude designs models, no model output comes from an LLM.
   `originals.yml` runs the tests in GitHub Actions, so keys and exam data never reach a session. A scheduled Claude task
   works on it every evening for at least 30 minutes (playbook §3b).
+- **D-054 (2026-12-22): a new strategy comes with a picture and a walkthrough (Kai).** Only when one is implemented, never
+  nightly for the existing ones. "New" means a strategy that trades the account for the first time, or the first seated
+  strategy of a design the engine never had. Shadow variants of known designs, which the search swaps all the time, don't
+  count. The nightly research run draws the card (`quant/reports/cards.py`): the rule in five plain steps, its most recent
+  finished backtest trade (win or lose, never picked), its backtest against the S&P 500, and whether it passed the tests.
+  Text comes from fixed templates (`quant/reports/explain.py`), no LLM. The PNG goes to a private storage bucket with a
+  7-day link; the queue is the setting `strategy_cards`, which the nightly email empties. A failed card never stops
+  research and is retried. New dependency: matplotlib.

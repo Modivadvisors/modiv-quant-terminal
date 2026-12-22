@@ -253,6 +253,10 @@ report_email:
   smtp_port: 465                # SSL
   subject_prefix: "MQT daily report"
 
+cards:                          # picture + walkthrough of a new strategy, attached to the nightly email (D-054)
+  max_per_night: 3              # any others follow the next night
+  link_days: 7                  # how long the private image link works
+
 actions:
   monthly_budget_minutes: 2000
   target_minutes: 1500

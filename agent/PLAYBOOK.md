@@ -166,7 +166,18 @@ account, to himself).
      feedback; what to watch next session; **"Needs your decision"**, only if something does.
   3. **System report (fixed template, no AI):** today's `daily_reports.markdown`, rendered with
      `quant.reports.email.md_to_html`.
-- `body`: a plain-text version of parts 1–2.
+- **New strategy? Add its picture (D-054).** Read `select value->'pending' from settings where key = 'strategy_cards'`.
+  Empty or missing (most nights): add nothing and don't mention it. Otherwise, for each entry, put a section right
+  after the TL;DR titled "New strategy: <title>":
+  1. Download the image: `curl -sf -o /tmp/card_0.png "<url>"`, then `sha256sum /tmp/card_0.png`. Attach it with
+     `inline: true`, `mimeType: image/png`, and as `content` the file reference `sha256:<hash>:/tmp/card_0.png`. Show it with
+     `<img src="cid:att0" width="420" style="width:100%;max-width:420px">` (att0, att1, … = its position in `attachments`).
+  2. Below it, the walkthrough as text: its `stage`, the five `steps`, and the `example`, as stored. Add nothing that
+     makes it sound better than it is.
+  3. If the download or the attachment fails, send the text walkthrough alone and say the picture is missing.
+  After the email is confirmed in Sent, clear the queue:
+  `update settings set value = jsonb_set(value, '{pending}', '[]') where key = 'strategy_cards'`.
+- `body`: a plain-text version of parts 1–2, with any new strategy's walkthrough.
 - Keep it easy to skim on a phone: plain words, and jargon explained in a few words.
 
 ## 3b. Daily original research (9:17 pm ET, every day; at least 30 minutes of real work) (D-053)
@@ -192,7 +203,9 @@ session. The data and the keys stay in GitHub Actions (no Supabase connector nee
    refuses a second sitting. Never edit a finalist after its exam, and never submit a near-copy under another name.
 6. **A strategy that passes the exam** (exam net Sharpe > 0.7, still positive at double cost, drawdown < 15%): build it
    in the engine as a strategy family with tests, so the official walk-forward backtest runs on it (its trials count),
-   then seat it in shadow and pitch it at the next nightly meeting with the evidence *and the case against it*. If the
+   then seat it in shadow and pitch it at the next nightly meeting with the evidence *and the case against it*. Give the
+   family a plain-words walkthrough in `engine/quant/reports/explain.py` (a test fails without one): the next research
+   run draws its picture card from it and Kai gets it in that night's email (D-054). If the
    build doesn't fit in tonight's session, write the plan in `LOG.md` and do it tomorrow first.
 7. **Write the diary.** Add tonight's entry at the top of `research/lab/LOG.md`: the question, what was tried (with trial
    counts), what was learned, dead ends, and the exact next step. Commit and push. Leave one line for the nightly
