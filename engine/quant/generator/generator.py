@@ -10,6 +10,10 @@ Grammar
     SIZING   := equal | inverse-vol, max positions
     FILTER   := none | not RISK-OFF | benchmark above its 200-day average
 
+A market-wide primitive (VIX, yield curve, calendar: one value for all symbols) decides when to hold, never
+which symbols (D-059): it can't be a RANK key, and when more names qualify than there are slots, names with
+the same score are all held in smaller slices instead of the first ones in the list.
+
 Fitness (search) uses **only data up to ``validation.search_end``** (2017-12-31). The
 out-of-sample walk-forward evaluation starts on ``validation.oos_start`` (2018-01-01), so variant
 selection never sees an OOS day. Fitness = in-sample Sharpe at normal costs − diversity_penalty ×
@@ -110,8 +114,23 @@ def genome_group(g: Genome | dict) -> str:
     return f"gen:{primitive_group(lead)}"
 
 
+def shares_ties(g: Genome | dict) -> bool:
+    """True when equal scores are the rule, not a coincidence (a market-wide or 0/1 lead signal), and more names
+    can qualify than there are slots. The rules text then says so, which gives the strategy a new id and the
+    genome a new hash: results from before D-059 describe other rules, so it may be tested again (a new trial)."""
+    d = g if isinstance(g, dict) else g.__dict__
+    if d["kind"] != "rule" or not d["conds"]:
+        return False
+    lead = by_key(d["conds"][0][0])
+    basket = UNIVERSES.get(d["universe"], [])
+    fits = d["universe"] not in basket and len(basket) <= d["max_pos"]  # a group's size isn't fixed; a basket's is
+    return (lead.market_wide or lead.kind == "flag") and not fits
+
+
 def genome_hash(g: Genome | dict) -> str:
     d = g if isinstance(g, dict) else g.__dict__
+    if shares_ties(d):
+        d = {**d, "ties": "shared"}
     import hashlib
 
     return hashlib.md5(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()
@@ -150,7 +169,7 @@ def random_genome(rng: random.Random, group_weights: dict[str, float] | None = N
         if not (g.exit_opposite or g.time_stop or g.atr_k or g.trail):
             g.time_stop = 10
     else:
-        p = _pick_lead(rng, [q for q in REGISTRY if q.kind != "flag"], group_weights)
+        p = _pick_lead(rng, [q for q in REGISTRY if q.kind != "flag" and not q.market_wide], group_weights)
         g.rank_key, g.rank_dir = p.key, rng.choice([1, -1])
         g.rebalance = rng.choice(["weekly", "monthly"])
         if rng.random() < 0.4:
@@ -247,7 +266,8 @@ def describe_genome(g: Genome) -> tuple[str, str]:
         parts.append(f"RANK by {p.desc}; hold the {g.max_pos} {side}, rebalanced {g.rebalance}")
         if g.conds:
             parts.append("only if " + " AND ".join(cond_txt(c) for c in g.conds))
-    parts.append(f"UNIVERSE {g.universe}; SIZING {g.sizing}, {g.max_pos} slots")
+    ties = ", split further when more names qualify (all are held)" if shares_ties(g) else ""
+    parts.append(f"UNIVERSE {g.universe}; SIZING {g.sizing}, {g.max_pos} slots{ties}")
     if g.filt != "none":
         parts.append({"not_risk_off": "FILTER stand aside in RISK-OFF regimes",
                       "bench_up": "FILTER only while SPY is above its 200-day average"}[g.filt])
@@ -262,7 +282,13 @@ def describe_genome(g: Genome) -> tuple[str, str]:
     return rules, hyp
 
 
+class RejectedGenome(ValueError):
+    """The genome's rules are not allowed (any more)."""
+
+
 def genome_to_strategy(g: Genome, origin: str = "genetic", parent_id: str | None = None) -> Strategy:
+    if g.kind == "rank" and by_key(g.rank_key).market_wide:
+        raise RejectedGenome(f"{g.rank_key} is the same for every symbol, so it can't rank them (D-059)")
     rules, hyp = describe_genome(g)
 
     def fn(md: MarketData, st: FeatureStore, s: Strategy) -> pd.DataFrame:
@@ -277,15 +303,15 @@ def genome_to_strategy(g: Genome, origin: str = "genetic", parent_id: str | None
             exit_ = ~_cond_frame(st, *g.conds[0])[cols] if g.exit_opposite else None
             held = hold_from_rules(md, cols, entry, exit_, time_stop=g.time_stop, atr_k=g.atr_k, trail_pct=g.trail)
             score = st.raw(by_key(g.conds[0][0]))[cols] * (1 if g.conds[0][1] == ">" else -1)
-            w = size_positions(held, md, g.sizing, g.max_pos, score=score)
+            w = size_positions(held, md, g.sizing, g.max_pos, score=score, share_ties=True)
         else:
             p = by_key(g.rank_key)
             sc = st.raw(p)[cols] * g.rank_dir
-            held = sc.rank(axis=1, ascending=False) <= g.max_pos
+            held = sc.rank(axis=1, ascending=False, method="min") <= g.max_pos
             held &= sc.notna()
             for c in g.conds:
                 held &= _cond_frame(st, *c)[cols].fillna(False)
-            w = size_positions(held, md, g.sizing, g.max_pos, score=sc)
+            w = size_positions(held, md, g.sizing, g.max_pos, score=sc, share_ties=True)
             w = hold_between_rebalances(w, rebalance_mask(md.dates, g.rebalance))
         f = _filter_series(md, g.filt)
         if f is not None:

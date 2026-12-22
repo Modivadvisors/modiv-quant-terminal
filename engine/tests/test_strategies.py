@@ -16,9 +16,12 @@ from quant.features.primitives import REGISTRY, FeatureStore
 from quant.features.regime import regime_components, regime_labels
 from quant.generator.evaluate import Candidate, evaluate, select_live
 from quant.generator.generator import (
+    Genome,
+    RejectedGenome,
     TrialLog,
     describe_genome,
     genetic_search,
+    genome_hash,
     genome_to_strategy,
     random_genome,
 )
@@ -239,6 +242,91 @@ def test_random_genomes_build_valid_causal_strategies(rmd):
     for _ in range(3):
         s = genome_to_strategy(random_genome(rng))
         assert check_no_lookahead(lambda m, s=s: s.generate_signals(m), rmd, n_probes=2, min_history=320)["ok"]
+
+
+def _shuffled(md: MarketData, seed: int) -> MarketData:
+    cols = random.Random(seed).sample(md.symbols, len(md.symbols))
+    return MarketData(md.open[cols], md.high[cols], md.low[cols], md.close[cols], md.volume[cols], md.close_raw[cols],
+                      md.meta.loc[cols], md.aux, md.macro)
+
+
+def _threshold_genome(p, **kw) -> Genome:
+    """A rule genome led by ``p`` that is often in the market, with fewer slots than names."""
+    th = {"flag": 0.5, "bounded": (p.lo + p.hi) / 2}.get(p.kind, 0.0)
+    return Genome("rule", conds=[(p.key, ">", th)], max_pos=3, **kw)
+
+
+def test_universe_order_never_changes_a_generated_strategys_weights(rmd):
+    """D-059: every primitive as the lead signal (rule and rank), plus random genomes, on a shuffled universe."""
+    genomes = [_threshold_genome(p, universe=u, sizing=s) for p in REGISTRY
+               for u, s in (("us_sectors", "equal"), ("us_stock", "invvol"))]
+    genomes += [Genome("rank", rank_key=p.key, max_pos=3, universe="us_sectors") for p in REGISTRY if not p.market_wide]
+    rng = random.Random(5)
+    genomes += [random_genome(rng) for _ in range(40)]
+    mixed = _shuffled(rmd, 1)
+    st, st2 = FeatureStore(rmd), FeatureStore(mixed)
+    traded = 0
+    for g in genomes:
+        a, b = genome_to_strategy(g), genome_to_strategy(g)
+        random.Random(2).shuffle(b.universe)  # named baskets take their order from here
+        w, w2 = a.generate_signals(rmd, st), b.generate_signals(mixed, st2)[rmd.symbols]
+        pd.testing.assert_frame_equal(w, w2, check_exact=False, rtol=0, atol=1e-9, obj=describe_genome(g)[0])
+        traded += bool((w > 0).any().any())
+    assert traded > len(genomes) * 0.7  # the comparison is about real positions, not empty books
+
+
+def test_market_wide_list_matches_the_data(rmd):
+    for p in REGISTRY:
+        x = p.fn(rmd, **p.params)
+        same = bool((x.nunique(axis=1) <= 1).all())
+        assert same == p.market_wide, f"{p.key}: update MARKET_WIDE in quant/features/primitives.py"
+
+
+@pytest.mark.parametrize("sizing", ["equal", "invvol"])
+def test_market_wide_signal_holds_every_name_with_the_same_exposure(rmd, sizing):
+    g = Genome("rule", conds=[("vix", ">", 0.0)], universe="us_sectors", sizing=sizing, max_pos=3)
+    s = genome_to_strategy(g)
+    w = s.generate_signals(rmd).iloc[-1]
+    names = s.symbols(rmd)
+    assert (w[names] > 0).all() and w.sum() == pytest.approx(1.0)
+    assert "all are held" in s.rules_text
+    if sizing == "equal":
+        assert np.allclose(w[names], 1 / len(names))
+
+
+def test_size_positions_shares_only_ties_at_the_cutoff(market):
+    held = pd.DataFrame(True, index=market.dates, columns=market.symbols)
+    score = pd.DataFrame([[5, 4, 4, 4, 1, 1, 1]] * len(held), index=held.index, columns=held.columns, dtype=float)
+    w = size_positions(held, market, "equal", 3, score=score, share_ties=True).iloc[-1]
+    assert w.tolist() == [0.25] * 4 + [0.0] * 3
+    # no ties: the same as before; and the default (library strategies, the live one included) hasn't moved
+    pd.testing.assert_frame_equal(size_positions(held, market, "invvol", 3, score=market.close, share_ties=True),
+                                  size_positions(held, market, "invvol", 3, score=market.close))
+    assert size_positions(held, market, "equal", 3, score=score).iloc[-1].tolist() == [1 / 3] * 3 + [0.0] * 4
+
+
+def test_market_wide_primitive_never_ranks():
+    rng = random.Random(9)
+    ranks = [g for g in (random_genome(rng) for _ in range(600)) if g.kind == "rank"]
+    mw = {p.key for p in REGISTRY if p.market_wide}
+    assert ranks and not {g.rank_key for g in ranks} & mw
+    with pytest.raises(RejectedGenome):
+        genome_to_strategy(Genome("rank", rank_key="vix"))
+
+
+def test_new_tie_rule_gives_new_ids_only_where_it_applies():
+    import hashlib
+    import json
+
+    def old_hash(g):
+        return hashlib.md5(json.dumps(g.__dict__, sort_keys=True, default=str).encode()).hexdigest()
+
+    changed = Genome("rule", conds=[("vix", ">", 15.0)], universe="us_sectors", max_pos=3)
+    fits = Genome("rule", conds=[("vix", ">", 15.0)], universe="ca_banks", max_pos=5)  # five banks, five slots
+    own = Genome("rule", conds=[("rsi(n=2)", ">", 50.0)], universe="us_sectors", max_pos=3)
+    assert genome_hash(changed) != old_hash(changed)  # the lab may test it again, as a new trial
+    assert genome_hash(fits) == old_hash(fits) and genome_hash(own) == old_hash(own)
+    assert "all are held" not in describe_genome(fits)[0] + describe_genome(own)[0]
 
 
 def test_genetic_search_counts_every_trial(rmd, cfg_m):

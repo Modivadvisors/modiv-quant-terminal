@@ -291,7 +291,7 @@ def _cond(c) -> str:
 
 def _generated(s, p):
     from quant.features.primitives import by_key
-    from quant.generator.generator import Genome
+    from quant.generator.generator import Genome, shares_ties
 
     g = Genome(**p["genome"])
     lead = by_key(g.rank_key if g.kind == "rank" else g.conds[0][0])
@@ -315,7 +315,7 @@ def _generated(s, p):
     filt = {"not_risk_off": " Stays in cash when markets are stressed.",
             "bench_up": " Only while the S&P 500 is above its 200-day average."}.get(g.filt, "")
     return (f"{_up(_universe(s))}. A computer search found this rule. Its main clue: {clue(lead.key)}.", buy + "." + filt,
-            f"Up to {g.max_pos} at a time. " + (CALM if g.sizing == "invvol" else "Equal slices."), sell,
+            (f"All that qualify; more than {g.max_pos} means smaller slices. " if shares_ties(g) else f"Up to {g.max_pos} at a time. ") + (CALM if g.sizing == "invvol" else "Equal slices."), sell,
             next((v for k, v in WHY.items() if lead.intuition.startswith(k)), lead.intuition))
 
 

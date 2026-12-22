@@ -39,6 +39,11 @@ class Primitive:
         p = ",".join(f"{k}={v}" for k, v in sorted(self.params.items()))
         return f"{self.name}({p})" if p else self.name
 
+    @property
+    def market_wide(self) -> bool:
+        """The same value for every symbol: it can say when to hold, never which symbols (D-059)."""
+        return self.name in MARKET_WIDE
+
 
 class FeatureStore:
     """Caches primitive values (and z-scores) for one MarketData object."""
@@ -351,6 +356,13 @@ REGISTRY: list[Primitive] = [
     P("monday", monday_flag, {}, "flag", 0.5, 0.5, desc="next session is a Monday", intuition=CAL),
     P("event_soon", event_soon, {"days": 1}, "flag", 0.5, 0.5, desc="high-impact macro event within a day", intuition=CAL),
 ]
+
+
+# Primitives broadcast from one market-wide series (``_bcast``). A test checks this list against the data.
+MARKET_WIDE = frozenset({
+    "wti_trend", "gold_trend", "usdcad_trend", "tsx_trend", "goc_slope", "us_slope", "credit_spread", "us10y_chg",
+    "vix", "vix_term", "spy_trend", "xiu_trend", "credit_trend", "regime", "tom", "pre_holiday", "december",
+    "monday", "event_soon"})
 
 
 def by_key(key: str) -> Primitive:

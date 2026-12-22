@@ -160,14 +160,20 @@ def hold_from_rules(md: MarketData, cols: list[str], entry: pd.DataFrame, exit_:
 
 
 def size_positions(held: pd.DataFrame, md: MarketData, sizing: str = "equal", max_positions: int = 10,
-                   score: pd.DataFrame | None = None, vol_n: int = 63) -> pd.DataFrame:
+                   score: pd.DataFrame | None = None, vol_n: int = 63, share_ties: bool = False) -> pd.DataFrame:
     """Weights for held names. If more than ``max_positions`` are held, keep the best by ``score``
-    (higher = better). Each slot is 1/max_positions of the book, so few signals ⇒ partly in cash."""
+    (higher = better). Each slot is 1/max_positions of the book, so few signals ⇒ partly in cash.
+
+    Names tied at the cut-off: by default the first columns win. ``share_ties`` (every generated strategy,
+    D-059) keeps all of them and splits the same exposure over more names, so column order never matters."""
     h = held.astype(float)
+    slots: float | pd.Series = max_positions
     if score is not None:
         s = score.reindex_like(h).where(h > 0)
-        rank = s.rank(axis=1, ascending=False, method="first")
+        rank = s.rank(axis=1, ascending=False, method="min" if share_ties else "first")
         h = h.where(rank <= max_positions, 0.0)
+        if share_ties:
+            slots = h.sum(axis=1).clip(lower=max_positions)
     else:
         rank = h.cumsum(axis=1)  # deterministic: first columns win
         h = h.where(rank <= max_positions, 0.0)
@@ -175,9 +181,9 @@ def size_positions(held: pd.DataFrame, md: MarketData, sizing: str = "equal", ma
         vol = md.px("close")[h.columns].pct_change(fill_method=None).rolling(vol_n, min_periods=20).std()
         iv = (1.0 / vol.replace(0, np.nan)).where(h > 0)
         n_held = (h > 0).sum(axis=1)
-        w = iv.div(iv.sum(axis=1), axis=0).mul(n_held / max_positions, axis=0)
+        w = iv.div(iv.sum(axis=1), axis=0).mul(n_held / slots, axis=0)
         return w.fillna(0.0)
-    return h / max_positions
+    return h.div(slots, axis=0) if share_ties else h / max_positions
 
 
 def rebalance_mask(dates: pd.DatetimeIndex, freq: str, market: str = "US") -> pd.Series:
