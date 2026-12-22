@@ -1,10 +1,9 @@
 """Self-tests of the lab on synthetic data: no edge in noise, a leak is caught, costs and timing are right."""
+import exam
+import lab
 import numpy as np
 import pandas as pd
 import pytest
-
-import exam
-import lab
 
 
 def synth(n=1200, k=40, seed=0):
