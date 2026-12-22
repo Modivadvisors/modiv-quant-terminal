@@ -40,3 +40,8 @@ web/lib/mock-data.json
 .idea/
 .vscode/
 research/lab/trials/_remote.jsonl
+research/lab/work/**/*.pkl
+research/lab/work/**/__pycache__/
+research/lab/work/**/*.parquet
+research/lab/work/**/*.npy
+research/lab/work/**/*.npz

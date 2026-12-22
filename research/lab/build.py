@@ -30,6 +30,27 @@ def etf_mask(a: pd.DataFrame) -> pd.Series:
     return word | a["exchange"].isin(["ARCA", "BATS"])
 
 
+def duplicates(V: pd.DataFrame, C: pd.DataFrame, status: pd.Series) -> list[str]:
+    """Old and new tickers of one company carry the same history (FB and META). Keep the active one."""
+    v = V.to_numpy(dtype="float64")
+    drop: set[str] = set()
+    seen: dict[tuple, list[int]] = {}
+    for t in range(60, len(V), 40):  # equal volume and price on a probe day is a match worth checking
+        row = pd.Series(range(len(V.columns))).groupby([v[t], C.to_numpy()[t]]).agg(list)
+        for ix in row[row.str.len() > 1]:
+            seen.setdefault(tuple(ix), ix)
+    for ix in seen.values():
+        for a in ix:
+            for b in ix:
+                if a < b and not {V.columns[a], V.columns[b]} & drop:
+                    both = ~np.isnan(v[:, a]) & ~np.isnan(v[:, b])
+                    if both.sum() > 40 and (v[both, a] == v[both, b]).mean() > 0.95:
+                        old = min((V.columns[a], V.columns[b]),
+                                  key=lambda s: (status.get(s) == "active", V[s].notna().sum()))
+                        drop.add(old)
+    return sorted(drop)
+
+
 def main() -> None:
     long = pd.concat([pd.read_parquet(p) for p in sorted((ROOT / "daily").glob("*.parquet"))], ignore_index=True)
     long["date"] = long["ts"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
@@ -38,10 +59,14 @@ def main() -> None:
     dv = (long["close"] * long["volume"]).astype("float64")
     ever = long.assign(dv=dv).groupby("symbol")["dv"].quantile(0.9)
     keep = ever.nlargest(5000).index  # anything outside this can't reach the daily top 1,000 for long
-    long = long[long["symbol"].isin(keep)]
+    long = long[long["symbol"].isin(keep)].astype({"volume": "float64"})
     P = {f: long.pivot(index="date", columns="symbol", values=f).sort_index() for f in FIELDS}
     spy = P["close"]["SPY"].notna()
     P = {f: x[spy] for f, x in P.items()}
+    status = pd.read_parquet(ROOT / "assets.parquet").drop_duplicates("symbol").set_index("symbol")["status"]
+    twins = duplicates(P["volume"], P["close"], status)
+    print("duplicate tickers removed", len(twins), twins)
+    P = {f: x.drop(columns=twins) for f, x in P.items()}
     C = P["close"]
     med = (C * P["volume"]).rolling(63, min_periods=42).median().shift(1)
     # the 'all'-adjusted price is below the real one for dividend payers, so this $5 floor is slightly strict

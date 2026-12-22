@@ -119,7 +119,7 @@ jobs:
           ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
         run: |
-          export LAB_END="$(date -u +%F)"
+          export LAB_END="$(date -u -d yesterday +%F)"   # the data plan refuses the current day
           engine/.venv/bin/python research/lab/fetch.py assets
           engine/.venv/bin/python research/lab/fetch.py daily
           engine/.venv/bin/python research/lab/build.py

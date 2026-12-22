@@ -1,0 +1,40 @@
+symbol,date,reason
+AQB,2017-01-09,bad print
+AQB,2017-01-12,bad print
+ASH,2017-05-15,spin-off adjusted wrongly
+ALV,2018-07-02,spin-off adjusted wrongly
+AZN,2026-02-02,listing change adjusted wrongly
+BAM,2022-12-12,spin-off adjusted wrongly
+BHVN,2022-10-04,ticker reused after takeover
+BTI,2017-02-14,share split adjusted wrongly
+CNH,2022-01-03,spin-off adjusted wrongly
+CNX,2017-11-29,spin-off adjusted wrongly
+DB,2017-03-21,rights issue adjusted wrongly
+DLPH,2017-12-05,spin-off adjusted wrongly
+DUST,2020-03-17,vendors disagree
+EQT,2018-11-13,spin-off adjusted wrongly
+ETP,2017-05-01,merger ticker change
+EVHC,2016-12-02,merger ticker change
+FBIN,2022-12-15,spin-off adjusted wrongly
+FNF,2017-10-02,spin-off adjusted wrongly
+FOX,2019-03-19,spin-off adjusted wrongly
+FOXA,2019-03-19,spin-off adjusted wrongly
+GSK,2022-07-19,spin-off adjusted wrongly
+IAC,2020-07-01,spin-off adjusted wrongly
+IAC,2021-05-25,spin-off adjusted wrongly
+JNUG,2020-03-17,vendors disagree
+MSGK,2020-04-20,spin-off adjusted wrongly
+NUGT,2020-03-17,vendors disagree
+NVS,2019-04-09,spin-off adjusted wrongly
+OPLN,2019-06-28,spin-off adjusted wrongly
+PNR,2018-05-01,spin-off adjusted wrongly
+PPLI,2020-07-01,spin-off adjusted wrongly
+PPLI,2021-05-25,spin-off adjusted wrongly
+RNA,2026-02-27,takeover with spin-off
+RRD,2016-10-03,spin-off adjusted wrongly
+RTX,2020-04-03,spin-off adjusted wrongly
+TNL,2018-06-01,spin-off adjusted wrongly
+UA,2016-12-07,share-class ticker change
+XLF,2016-09-19,spin-off adjusted wrongly
+XPO,2021-08-02,spin-off adjusted wrongly
+YUM,2016-11-01,spin-off adjusted wrongly

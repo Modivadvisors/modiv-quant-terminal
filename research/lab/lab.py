@@ -25,7 +25,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1] / "engine" / ".cache" / "research"
 TRIALS = HERE / "trials"
 ANN = np.sqrt(252)
-MAX_ABS_RET = 1.0  # a daily move above 100% is treated as a data error (bad split, reused ticker) and dropped
+MAX_ABS_RET = 3.0  # above this it is a data error. Real squeezes (GME +135%) stay in, or short books would look too good
+BAD_DAYS = pd.read_csv(HERE / "bad_days.csv", parse_dates=["date"])  # false jumps: checked against a second vendor
 BORROW = 0.005     # yearly borrow fee on shorts
 
 
@@ -55,15 +56,20 @@ class Data:
 
     @cached_property
     def ret(self) -> pd.DataFrame:
-        return _clean(self.close / self.close.ffill(limit=5).shift(1) - 1)
+        return _clean(self.close / self.close.ffill(limit=5).shift(1) - 1, jump=True)
 
     @cached_property
     def gap(self) -> pd.DataFrame:  # previous close → open
-        return _clean(self.open / self.close.ffill(limit=5).shift(1) - 1)
+        return _clean(self.open / self.close.ffill(limit=5).shift(1) - 1, jump=True)
 
     @cached_property
     def intra(self) -> pd.DataFrame:  # open → close
         return _clean(self.close / self.open - 1)
+
+    @cached_property
+    def px(self) -> pd.DataFrame:
+        """A clean price index built from ``ret``: use it, not ``close``, for any return over several days."""
+        return (1 + self.ret.fillna(0)).cumprod().where(self.close.ffill(limit=5).notna())
 
     @cached_property
     def cost_bps(self) -> pd.DataFrame:
@@ -76,8 +82,13 @@ class Data:
         return _factors(self)
 
 
-def _clean(x: pd.DataFrame) -> pd.DataFrame:
-    return x.where(x.abs() <= MAX_ABS_RET)
+def _clean(x: pd.DataFrame, jump: bool = False) -> pd.DataFrame:
+    x = x.where(x.abs() <= MAX_ABS_RET)
+    if jump:  # moves that include the overnight step
+        for s, t in zip(BAD_DAYS["symbol"], BAD_DAYS["date"]):
+            if s in x.columns and t in x.index:
+                x.at[t, s] = np.nan
+    return x
 
 
 def load() -> Data:
@@ -129,7 +140,7 @@ def sharpe(r: pd.Series) -> float:
 
 def _factors(d: Data) -> pd.DataFrame:
     """Gross daily returns of the ideas everyone already knows, built on the same universe and timing."""
-    m, c, r = d.stocks, d.close.ffill(limit=5), d.ret
+    m, c, r = d.stocks, d.px, d.ret
     vol = r.rolling(63, min_periods=40).std()
     ideas = {
         "momentum": c.shift(21) / c.shift(252) - 1, "reversal_1w": -(c / c.shift(5) - 1),
