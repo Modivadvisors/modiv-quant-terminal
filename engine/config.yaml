@@ -87,12 +87,14 @@ costs:
     ca_etf: 8.0
     ca_stock: 10.0
 
-# The board (D-043): five Claude members vote nightly on strategies the analysts found. A majority moves a
-# shadow strategy (one that passes the screen) to probation; the shadow waiting period no longer applies.
+# The board (D-043, D-057): the PM and five Claude members vote nightly on strategies the analysts found. A majority
+# moves a shadow strategy (one that passes the screen) to probation; the shadow waiting period no longer applies.
+# Kai gave the PM and the quant more votes; together they still need at least one other member.
 board:
   enabled: true
   require_approval: true        # shadow → probation only by board vote (no automatic promotion)
-  min_votes: 3                  # of 5
+  votes: {pm: 2, quant: 2, risk: 1, fundamental: 1, macro: 1, devil: 1}   # 8 in total
+  min_votes: 5                  # of 8
   approval_expiry_days: 7       # an approval waiting for a free capital slot lapses after this
 
 # The portfolio manager's intraday actions (D-043), checked in code by every trade run.

@@ -14,7 +14,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - **Pure quant for every systematic strategy**: no LLM in their signals, sizing or the template report.
   Statistical ML (LightGBM) only when validated walk-forward like everything else.
 - **The firm (D-042, D-043, Kai's decisions):** *analysts* = research + lab (systematic, as above);
-  *board* = five Claude members voting nightly, 3 of 5; *PM* = the engine plus a Claude PM agent
+  *board* = five Claude members and the PM voting nightly (PM and quant 2 votes each, the rest 1; 5 of 8 passes a strategy, D-057); *PM* = the engine plus a Claude PM agent
   (hourly checks, a midday review, the nightly report); *compliance* = code (`quant/board.py`,
   `quant/pm.py`, `quant/council.py`, risk limits, DB constraints). A shadow strategy gets capital only
   by board approval (then probation → live). The PM may exit/skip any position and `add` within an
@@ -149,6 +149,9 @@ section before working on a component. Log any deviation from the spec in `DECIS
   weekly checkpoints, open-ended.
 
 ## Working style
+- Kai's standing permissions (D-058): don't ask before routine work (fixes, deploys, the fund's database and scheduled tasks,
+  evidence-based changes to the tests). Do it with tests green and report it afterwards. The absolute rules, the risk limits, the
+  promotion gates, the kill switch and the test calendar are not covered.
 - Short milestone summaries. When Kai must act, give a numbered checklist with exact clicks, then stop.
 - Small, logical commits; push often to `origin`. Tests must be green before any deploy.
 - Commands: `make dev`, `make test`, `make research`, `make trade-dry`.

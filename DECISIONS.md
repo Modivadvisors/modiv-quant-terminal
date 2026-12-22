@@ -475,3 +475,15 @@ Format: **D-NNN (date): decision.** Reason.
   stored backtest has a trade in them before 2026: rules that use them were tested without them. `build_daily_panel` now
   downloads the full history of any symbol with less than a year in the cache. Results of strategies that use those names
   will change at their next evaluation. The 62 US stocks and the live strategy were not affected.
+- **D-057 (2026-12-22): strategy votes are weighted; the PM votes too (Kai).** Kai asked for a hybrid of the board and Claude,
+  "you and the quant have higher votes than the rest". The PM (Claude) and the quant have 2 votes each, the other four members 1:
+  8 in total, 5 to pass an approval or a revocation. The PM and the quant together are one short, so they can't pass anything
+  alone. The PM writes its vote down before the members vote. The idea book keeps 3 of 5, one member one vote. Everything after
+  the vote (screen, slot, correlation, quarter-size start, risk limits) is unchanged. Weights: `config.board.votes`; the database
+  refuses an approval below 5.
+- **D-058 (2026-12-22): standing permissions (Kai: "approve everything straight up").** Without asking, Claude may: fix bugs, ship
+  code, change the fund's database and manage its scheduled tasks, for this fund only and with all tests green, reporting it
+  afterwards; and change how strategies are tested (costs, data, settings) when the evidence is measured and the rule was written
+  down first, never making a pass mark easier. Kai hears from us once a night, plus at once if something breaks and trading is
+  paused. `.claude/settings.json` lets sessions on this repo work without a prompt per command. Unchanged: no real money, no higher risk
+  limits, no secrets in the open, the kill switch and the test calendar stay with Kai.

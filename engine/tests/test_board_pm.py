@@ -15,7 +15,7 @@ from quant.strategies.registry import to_spec
 NOW = pd.Timestamp("2026-12-15 15:07", tz="UTC")
 
 
-def _dec(i, sid, kind="approve_strategy", votes=3, status="approved", created="2026-12-14T23:30:00+00:00"):
+def _dec(i, sid, kind="approve_strategy", votes=5, status="approved", created="2026-12-14T23:30:00+00:00"):
     return {"id": i, "kind": kind, "strategy_id": sid, "votes_for": votes, "status": status, "pitch": f"pitch {i}",
             "created_at": created}
 
@@ -24,11 +24,11 @@ def test_board_approval_moves_shadow_to_probation_within_compliance():
     cfg = load_config()
     status = {"base": {"status": "live"}, "s1": {"status": "shadow"}, "s2": {"status": "retired"},
               "s3": {"status": "shadow"}, "s4": {"status": "shadow"}}
-    decs = [_dec(1, "s1"), _dec(2, "s2"), _dec(3, "s3", votes=2), _dec(4, "s4"), _dec(5, "base", "revoke_strategy", 4)]
+    decs = [_dec(1, "s1"), _dec(2, "s2"), _dec(3, "s3", votes=4), _dec(4, "s4"), _dec(5, "base", "revoke_strategy", 6)]
     rows, upd = board.apply(decs, status, cfg, NOW, lambda sid, holders: sid != "s4")
     new = {r["strategy_id"]: r for r in rows}
-    assert new["s1"]["status"] == "probation" and "board approved 3/5" in new["s1"]["reason"]
-    assert new["base"]["status"] == "cut" and "board revoked 4/5" in new["base"]["reason"]
+    assert new["s1"]["status"] == "probation" and "board approved 5/8" in new["s1"]["reason"]
+    assert new["base"]["status"] == "cut" and "board revoked 6/8" in new["base"]["reason"]
     u = {x["id"]: x for x in upd}
     assert u[1]["status"] == "applied" and u[5]["status"] == "applied"
     assert u[2]["status"] == "invalid" and "not in shadow" in u[2]["status_reason"]
@@ -39,6 +39,13 @@ def test_board_approval_moves_shadow_to_probation_within_compliance():
     assert rows == [] and upd == []
     rows, upd = board.apply([_dec(1, "s1", created="2026-12-01T00:00:00+00:00")], full, cfg, NOW, lambda *a: True)
     assert upd[0]["status"] == "invalid" and "slot" in upd[0]["status_reason"]
+
+
+def test_pm_and_quant_have_more_votes_but_cannot_pass_a_strategy_alone():
+    b = load_config()["board"]
+    v = b["votes"]
+    assert v["pm"] == v["quant"] == 2 and all(n == 1 for k, n in v.items() if k not in ("pm", "quant"))
+    assert v["pm"] + v["quant"] < b["min_votes"] and 2 * b["min_votes"] > sum(v.values())
 
 
 def _act(i, action, sid="S", sym="AAA", **kw):

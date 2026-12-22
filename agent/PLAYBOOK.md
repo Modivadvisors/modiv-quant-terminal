@@ -5,7 +5,7 @@ MODIV QUANT TERMINAL runs as a small fund, 24/7, with no daily check-ins from Ka
 | Role | Who | Job |
 |---|---|---|
 | **Analysts** | The research run (nightly, 5:13 pm ET) and the strategy lab (every 3 h), fully systematic | Generate and backtest hundreds of strategy variants; screen them statistically (out-of-sample Sharpe, drawdown, overfitting tests, cost stress); simulate the best ones on live prices with $0 (**shadow**) |
-| **Board** | Five Claude members, run as parallel subagents at the nightly meeting | Approve or revoke strategies and single-stock ideas by majority (3 of 5); review the PM's day and give feedback |
+| **Board** | Five Claude members, run as parallel subagents at the nightly meeting | With the PM, approve or revoke strategies by weighted vote (5 of 8, D-057); approve single-stock ideas by majority (3 of the 5 members); review the PM's day and give feedback |
 | **Portfolio manager (PM)** | The trading engine (every 15 min) plus the Claude PM agent (hourly check-ins, an in-depth midday review, the nightly report) | Run the approved strategies; take profits, cut losers, skip a signal, act on an approved strategy's logic intraday; keep the team running (engineer role) |
 | **Compliance** | Code, not an agent: `quant/council.py`, `quant/pm.py`, `quant/board.py`, the risk limits, the kill switch, the risk officer, and the database CHECK constraints | Refuses anything outside the limits, whatever an agent wrote |
 | **Kai** | Owner | Reads the nightly email; acts only on "Needs your decision" |
@@ -36,7 +36,7 @@ subagent on the other tier with the Agent tool's `model` option.
 ## How a strategy gets money
 1. The analysts screen it and seat it in **shadow** ($0, simulated on live prices).
 2. At the nightly meeting the PM pitches the best shadow strategies to the board (see below).
-3. With 3 of 5 votes, insert `board_decisions` (`kind = 'approve_strategy'`, `status = 'approved'`).
+3. With 5 of 8 votes, insert `board_decisions` (`kind = 'approve_strategy'`, `status = 'approved'`).
    The next trade run applies it if compliance passes: the strategy is still in shadow, a capital slot is
    free (12 at most, `allocator.max_live`), and its backtest correlation with current holders is under the limit. It starts in
    **probation** (25% size for 20 sessions), then goes **live** at full size if its live results match
@@ -136,6 +136,11 @@ the current book. Each member:
 - votes on every pitch independently, without seeing the other votes;
 - gives feedback on the PM's day.
 
+**Votes on strategies (D-057, Kai):** the PM (you) has 2 votes, the quant 2, the other four members 1 each: 8 in total, 5 to
+pass an approval or a revocation. Write down your own vote and reason on each strategy pitch *before* launching the members,
+tell them nothing about it, and don't change it afterwards. You wrote the pitch, so judge it as harshly as the devil's
+advocate would. On idea pitches you have no vote: each member has one, 3 of 5 to pass.
+
 Each answers with JSON only:
 `{"votes": [{"pitch": "<id>", "vote": "approve" | "reject", "reason": "…"}], "feedback": "3-6 sentences"}`.
 
@@ -149,9 +154,10 @@ The members:
 5. **Devil's advocate:** the strongest case against; approve only what survives it.
 
 **6. Record.**
-- Each pitch with 3 or more approvals is inserted with `status = 'approved'`; otherwise `'rejected'`.
+- A strategy pitch with `votes_for` ≥ 5 of 8 (weighted), or an idea pitch with ≥ 3 of 5, is inserted with
+  `status = 'approved'`; otherwise `'rejected'`. The database refuses an approval below that.
 - Strategies go into `board_decisions`; ideas go into `council_pitches`.
-- Store all five votes and reasons, and `votes_for`.
+- Store every vote with its weight and reason (yours too, on strategies), and `votes_for` (the weighted sum on strategies).
 - Use Supabase `execute_sql` with dollar-quoted text.
 - Fold the board's feedback into tomorrow's PM plan.
 - Upsert `agent_notes(date, markdown, actions)`: the PM's report, the board feedback, the decisions,
@@ -164,7 +170,7 @@ account, to himself).
 - htmlBody, in this order:
   1. **TL;DR** (3–5 bullets).
   2. **Board report (written by the Claude PM and board, AI):** health ✅/⚠ and what was fixed; the
-     day (P&L, trades, PM actions); each board decision with the 5 votes in one line each; the board's
+     day (P&L, trades, PM actions); each board decision with every vote in one line each (and the weights on strategies); the board's
      feedback; what to watch next session; **"Needs your decision"**, only if something does.
   3. **System report (fixed template, no AI):** today's `daily_reports.markdown`, rendered with
      `quant.reports.email.md_to_html`.

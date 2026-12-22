@@ -288,7 +288,7 @@ def _council(db, cfg, today, m) -> list[str]:
     return out + [""]
 
 
-def _board_pm(db, today, m) -> list[str]:
+def _board_pm(db, cfg, today, m) -> list[str]:
     """Today's board decisions on strategies and the PM's intraday actions (D-043)."""
     start = _day_start_utc(today)
     try:
@@ -301,9 +301,10 @@ def _board_pm(db, today, m) -> list[str]:
     if not decs and not acts:
         return []
     out = ["## Board decisions and PM actions"]
+    total = sum(cfg["board"]["votes"].values())
     for d in sorted(decs, key=lambda d: d["id"]):
         out.append(f"- Board #{d['id']} {d['kind'].replace('_', ' ')} {d['strategy_id']}: {d['status'].upper()} "
-                   f"({d['votes_for']}/5){'. ' + d['status_reason'] if d.get('status_reason') else ''}")
+                   f"({d['votes_for']}/{total}){'. ' + d['status_reason'] if d.get('status_reason') else ''}")
     for a in sorted(acts, key=lambda a: a["id"]):
         extra = f" {float(a['weight']):.1%} stop {float(a['stop_price']):,.2f}" if a["action"] == "add" else ""
         out.append(f"- PM {_et_time(a['created_at'])}: {a['action'].upper()} {a['symbol']} in {a['strategy_id']}{extra} "
@@ -424,7 +425,7 @@ def build_daily_report(ctx, res=None, changes=None) -> tuple[str, dict]:
     strat = {s["strategy_id"]: s for s in db.select("strategies")}
     strategies, rows = _strategies(db, cfg, today, status, strat, m)
     trades = _trades(db, today, strat, m)
-    council = _council(db, cfg, today, m) + _board_pm(db, today, m)
+    council = _council(db, cfg, today, m) + _board_pm(db, cfg, today, m)
     try:
         watch = _watch(ctx, today, st, rows, m.get("regime"), m)
     except Exception as exc:  # noqa: BLE001  (a calendar or config gap must not lose the whole report)

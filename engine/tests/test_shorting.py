@@ -236,7 +236,7 @@ def test_pm_short_adds(cfg):
 def test_board_refuses_capital_for_shadow_only_designs():
     c = load_config()
     now = pd.Timestamp("2026-12-15 15:07", tz=UTC)
-    dec = [{"id": 1, "kind": "approve_strategy", "strategy_id": "ls", "votes_for": 4, "status": "approved",
+    dec = [{"id": 1, "kind": "approve_strategy", "strategy_id": "ls", "votes_for": 5, "status": "approved",
             "pitch": "p", "created_at": "2026-12-14T23:30:00+00:00"}]
     rows, upd = board.apply(dec, {"ls": {"status": "shadow"}}, c, now, lambda *a: True, lambda sid: False)
     assert rows == [] and upd[0]["status"] == "invalid" and "shorting" in upd[0]["status_reason"]

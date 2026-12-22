@@ -109,7 +109,7 @@ time and need no change.
 | Role | Who | Job |
 |---|---|---|
 | **Analysts** | research run (nightly) + lab (every 3 h). Pure code, no AI | Generate, backtest and screen strategies; seat the best in shadow |
-| **Board** | 5 Claude members, run as parallel subagents at the nightly meeting: quant, risk, fundamentals, macro, devil's advocate | Vote 3 of 5 to give a shadow strategy capital, or to revoke one; approve single-stock ideas |
+| **Board** | 5 Claude members, run as parallel subagents at the nightly meeting: quant, risk, fundamentals, macro, devil's advocate | Vote with the PM to give a shadow strategy capital or to revoke one (PM 2 votes, quant 2, the others 1 each; 5 of 8, D-057); approve single-stock ideas (3 of 5) |
 | **PM** | the engine + a Claude PM agent | Hourly checks, a midday review, the nightly report. May `exit`, `skip`, or `add` (≤2% each, ≤10% total, stop required) |
 | **Compliance** | code: `quant/board.py`, `quant/pm.py`, `quant/council.py`, risk limits, DB CHECK constraints | Refuses anything outside the limits, whatever an agent wrote |
 | **Kai** | owner | Reads the nightly email; acts only on "Needs your decision" |
@@ -129,7 +129,7 @@ max 60 days. None have been approved yet.
 2. **Screen** (to earn a shadow seat): OOS Sharpe > 0.5, max DD < 25%, PBO < 0.5, ≥ 30 trades,
    profitable at 2× costs.
 3. **Shadow**: $0, simulated on live prices. Up to 150 seats, 10 per family.
-4. **Board approval** (3 of 5) moves it to **probation**: 25% of normal size for 20 sessions.
+4. **Board approval** (5 of 8 weighted votes, D-057) moves it to **probation**: 25% of normal size for 20 sessions.
 5. **Live**: full size if forward results match the backtest (z ≥ 0).
 6. **Risk officer** (every run): cuts on drawdown > min(10%, max(3%, 1.5× backtest DD)) or z < −2.
    Then a 20-session cooldown.

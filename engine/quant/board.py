@@ -1,4 +1,5 @@
-"""The board (D-043): five Claude members vote on strategies the analysts found. A majority approval
+"""The board (D-043): the PM and five Claude members vote on strategies the analysts found, with the vote
+weights in ``config.board.votes`` (D-057). A majority approval
 moves a strategy from shadow to probation (quarter size), replacing the shadow waiting period; a
 majority revocation cuts a capital holder. The vote happens in the nightly agent session. This module
 only applies decisions, and only within compliance: the strategy must still be in shadow (it passes the
@@ -19,8 +20,8 @@ def apply(decisions: list[dict], status: dict[str, dict], cfg: dict, now: pd.Tim
           can_hold_capital: Callable[[str], bool] | None = None) -> tuple[list[dict], list[dict]]:
     """Returns (strategy_status rows to upsert, board_decisions updates)."""
     p, a = cfg["pipeline"], cfg["allocator"]
-    need = cfg.get("board", {}).get("min_votes", 3)
-    expiry_days = cfg.get("board", {}).get("approval_expiry_days", 7)
+    b = cfg["board"]
+    need, total, expiry_days = b["min_votes"], sum(b["votes"].values()), b["approval_expiry_days"]
     st_rows: list[dict] = []
     dec: list[dict] = []
     cur = {k: v.get("status") for k, v in status.items()}
@@ -35,12 +36,12 @@ def apply(decisions: list[dict], status: dict[str, dict], cfg: dict, now: pd.Tim
             continue
         sid = d["strategy_id"]
         if int(d.get("votes_for") or 0) < need:
-            dec.append({"id": d["id"], "status": "invalid", "status_reason": f"only {d.get('votes_for')} of 5 votes"})
+            dec.append({"id": d["id"], "status": "invalid", "status_reason": f"only {d.get('votes_for')} of {total} votes, {need} needed"})
             continue
-        votes = f"board approved {d['votes_for']}/5"
+        votes = f"board approved {d['votes_for']}/{total}"
         if d["kind"] == "revoke_strategy":
             if cur.get(sid) in CAPITAL:
-                set_status(sid, "cut", f"board revoked {d['votes_for']}/5: {d.get('pitch', '')[:300]}")
+                set_status(sid, "cut", f"board revoked {d['votes_for']}/{total}: {d.get('pitch', '')[:300]}")
                 dec.append({"id": d["id"], "status": "applied", "applied_at": now})
             else:
                 dec.append({"id": d["id"], "status": "invalid", "status_reason": f"{sid} holds no capital"})
