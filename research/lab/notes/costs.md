@@ -21,3 +21,20 @@ The lab assumes 5 / 8 / 12 / 20 bps a side by liquidity rank (1-300, 301-600, 60
 - If they change: the frozen six-signal mix is rerun **once** on both universes, same weights, same gates. That is not a new version: nothing but the measured cost differs.
 - Said now, so nobody is surprised later: the mix has 1.32 before costs and 0.09 after, so it needs real costs of about **a quarter** of the assumed ones to reach a net Sharpe of
   1.0, and it must still show alpha t > 3. The month-end stock reversal alone has 1.01-1.04 before costs, so even free trading would barely lift it over the gate.
+
+## 4. Result (22 Dec 2026, 7,600 moments, 233 without a quote, 0.0% of quotes dropped)
+Half-spread in bps a side, mean by New York time, and the proposal by the rule in section 2:
+
+| Group | 09:30:30 | 09:35 | **09:45** | 12:00 | 15:55 | upper bound 09:45 | proposed | assumed |
+|---|---|---|---|---|---|---|---|---|
+| Rank 1-300 | 10.2 | 6.7 | **4.9** | 2.4 | 1.7 | 5.5 | **6.5** | 5 |
+| Rank 301-600 | 19.0 | 11.3 | **7.5** | 3.4 | 2.3 | 8.3 | **9.5** | 8 |
+| Rank 601-1,000 | 28.5 | 15.7 | **11.1** | 4.7 | 2.9 | 12.4 | **13.5** | 12 |
+| Rank 1,001-2,000 | 48.9 | 29.4 | **18.3** | 7.8 | 4.4 | 20.5 | **21.5** | 20 |
+| 11 ETFs | 1.1 | 0.8 | **0.7** | 0.7 | 0.7 | 0.7 | **2** | 5 |
+
+- **The stock assumptions were about right, slightly low. The ETF one was too high.** Stocks were dearer in 2020-23 than in 2016-19 at 09:45 (6.2 against 3.6 bps for ranks 1-300).
+- The six-signal mix needed about a quarter of the assumed costs. The measured ones are higher, so real costs don't rescue it.
+- **Stock spreads fall to about a third of their 09:45 level by midday to the close** (15:55: 24-34%). That is a fact about execution, not a result: a signal traded later in the day also earns
+  a different return, and the overnight part may be gone. It needs its own pre-registered test, and the mix itself stays closed to re-runs (section 3).
+- Status: **proposed, waiting for Kai.** Nothing in the lab or the engine has changed.
