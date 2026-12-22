@@ -45,3 +45,48 @@ the alpha gate is the most likely outcome.
 - B is run even if A fails, because it tells which single leads are real.
 - Reported, not decisive: leave-one-out, sleeve correlations, all 64 sign flips of the six sleeves (where does the true mix rank?), deflated Sharpe for all trials.
 - No second version of this mix on 2016-2023, whatever comes out.
+
+## 6. Results (trials 394-397): FAIL on both tests. The exam stays sealed
+**Parity first.** The rebuilt sleeves reproduce the logged net Sharpes: 0.63, 0.33, 0.51 (logged 0.52), 0.38, 0.32. Sleeve 6 has the logged gross (1.23) but net 0.51
+instead of 0.57, because its log row predates the tester that charges for drift.
+
+**Test A (development data), fails four of five gates.**
+| | net | gross | 2x cost | alpha t | halves | max DD |
+|---|---|---|---|---|---|---|
+| Six-sleeve mix | **0.09** | 1.32 | -1.13 | -0.5 | -0.39 / 0.65 | -9.9% |
+
+Breakeven 7.6 bps a side. Mean correlation 0.05, as predicted. Netting saved only 8% of the cost. Bootstrap 5-95% of the net Sharpe: -0.55 to 0.75. Deflated Sharpe 0.00.
+The true signs rank 2nd of 64 sign flips. Without sleeve 5: 0.58; without any other sleeve: 0.22 or less.
+
+**Test B (unseen data): the effects are there, the money is not.** Every sleeve has a positive gross return on data it never touched.
+| Sleeve, author's size | gross Sharpe (t) | gross halves | net | breakeven, against 20 bps charged |
+|---|---|---|---|---|
+| 1 Month-end stock reversal | 1.20 (3.3) | 0.74 / 1.53 | -0.42 | 14.7 bps |
+| 4 Block-day reversal | 0.94 (2.5) | 1.02 / 0.95 | -0.59 | 12.4 |
+| 3 Trade-count residual | 0.71 (1.9) | 0.38 / 0.95 | -1.04 | 8.1 |
+| 5 Scarce-liquidity reversal | 0.54 (1.4) | 0.69 / 0.67 | -0.02 | 19.5 |
+| 6 Learned blend | 0.38 (0.9) | 0.53 / 0.23 | -0.92 | 6.3 |
+| **Mix of the five** | **0.95 (2.5)** | 0.86 / 1.10 | **-1.97** | 6.5 |
+| 2 Policy ETFs, 2008-2015, 5 bps | 0.53 (1.5) | 0.61 / 0.48 | 0.23 | |
+
+The gross half of B passes (t 2.52 > 2, both halves positive; sleeve 2 above zero). The net half fails (-1.97, needed 0.3).
+Same calendar years as development, other stocks, so B is not independent of 2016-2023 market conditions.
+
+**Why A came out below the prediction of about 1.0** (`work/combo/why.py`, single sleeves only)
+1. *My sizing rule was bad for sleeve 5.* It is out of the market for long stretches, so its past volatility falls towards zero and the rule then bets too much just as it
+   returns (2018). Net 0.32 at the author's size, -0.88 as sized here. A frozen mistake, not a bug: the code does what section 3 says.
+2. *Sleeve 2 needs the close.* The same sessions entered at the open give gross 0.28 instead of 0.91. That fragility counts against it.
+3. **Neither changes the verdict.** At the authors' sizes, all traded at the open, the six net Sharpes are 0.61, -0.31, 0.51, 0.38, 0.32, 0.51: mean 0.34. The formula in
+   section 1 then gives at most about 0.75. The gate is 1.0, and these are the survivors' own flattered numbers.
+
+**A bug of mine, fixed:** trial 396 used a calendar that starts in 2015, so 2008-2014 held nothing. Marked invalid; 397 is the same test with the calendar extended.
+
+## 7. What it means
+- Combining works on risk (correlation 0.05) and does nothing about cost. Six ideas that each lose most of their return to trading still do so together.
+- The effects themselves are not just luck: six of six positive before costs on unseen data, two of them with t > 2.4. **Cost is the problem, now shown on fresh data.**
+- The best single lead is month-end stock reversal: breakeven 15-16 bps in both universes, against an assumed 5-8 bps in the top 500 and 20 below rank 1,000.
+- **Do not** re-mix these sleeves on 2016-2023 with another sizing rule. That would be choosing the answer.
+
+## 8. Next step (a measurement, not another signal)
+Our 5/8/12/20 bps are assumptions. Measure them: quoted half-spreads from historical quotes for a random sample of names and days per liquidity bucket, at the open, midday and
+close, 2016-2023. Fix the sample before looking. Whatever comes out, up or down, goes to Kai: the assumed costs change only with their yes.

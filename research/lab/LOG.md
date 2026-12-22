@@ -2,6 +2,15 @@
 
 Newest first. Each entry: the question, what was tried, what was learned, dead ends, the exact next step.
 
+## 2026-12-22, later: do the weak leads add up? No
+**Question.** Six weak, different signals, frozen in advance, equal risk, trades netted: is the mix a real edge? (`notes/combination.md`, trials 394-397)
+**Answer.** Failed both pre-registered tests; the exam stays sealed. Development data: net 0.09, gross 1.32, alpha t -0.5. Unseen stocks (ranks 1,001-2,000): net -1.97, gross 0.95.
+**Learned.** (1) The signals really are different (mean correlation 0.05), but netting saves only 8% of the cost. (2) All six are positive *before* costs on data they never saw;
+month-end stock reversal has gross t 3.3 there. So the effects exist and trading costs take them. (3) Sizing by past volatility breaks sleeves that are often out of the market.
+**Dead end:** re-mixing or re-sizing these six on 2016-2023.
+**Next step (before thread 1 below):** measure real half-spreads by liquidity bucket and time of day from historical quotes, sample fixed in advance (section 8 of the note).
+The cost assumptions change only with Kai's yes.
+
 ## 2026-12-22: opening night. Six programmes, no finalist
 **Question.** Is there a tradeable edge in 2016-2023, after realistic costs and beyond ten known factors, in: forced flows, links between
 stocks, time of day, who is trading, volatility and cross-asset pricing, or combining weak signals?
