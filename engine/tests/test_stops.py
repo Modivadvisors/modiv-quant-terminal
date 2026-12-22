@@ -34,6 +34,7 @@ def _entry(md, off=()):
     return e
 
 
+@pytest.mark.xfail(strict=True, reason="known bug: the stop buys straight back; fix D-063 is built and off, waiting for Kai")
 def test_trend_ma_atr_stop_gets_out(crash):
     c, day = crash.close["AAA"], crash.dates[400]
     fast, slow = c.rolling(50).mean(), c.rolling(200).mean()

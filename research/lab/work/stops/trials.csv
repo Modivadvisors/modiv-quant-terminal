@@ -1,0 +1,161 @@
+trial_no,pass,kind,family,what,rule,is_sharpe,sharpe,cagr,max_dd,trades
+20669,1,seat,generated,generated-301bfd27,today,0.781,0.685,0.057,0.245,118
+20670,1,seat,generated,generated-301bfd27,fresh signal,0.33,0.455,0.017,0.121,166
+20671,1,seat,generated,generated-b9002ed3,today,1.027,0.753,0.091,0.21,2369
+20672,1,seat,generated,generated-b9002ed3,fresh signal,1.221,0.233,0.021,0.24,1752
+20673,1,seat,generated,generated-d837e7fd,today,0.877,1.086,0.123,0.237,243
+20674,1,seat,generated,generated-d837e7fd,fresh signal,0.933,1.093,0.122,0.237,247
+20675,1,seat,pairs,pairs-9c953b5e,today,0.664,0.637,0.014,0.042,40
+20676,1,seat,pairs,pairs-9c953b5e,fresh signal,0.711,0.614,0.013,0.042,40
+20677,1,seat,pairs,pairs-c6becdb9,today,0.533,0.885,0.018,0.028,35
+20678,1,seat,pairs,pairs-c6becdb9,fresh signal,0.47,0.895,0.019,0.028,36
+20679,1,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=3.0",today,0.434,0.493,0.051,0.172,1481
+20680,1,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=3.0",today,0.734,0.523,0.057,0.186,1508
+20681,1,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=3.0",today,0.79,0.6,0.067,0.165,1501
+20682,1,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=3.0",today,0.726,0.674,0.076,0.15,1481
+20683,1,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=3.0",today,0.48,0.477,0.05,0.161,1432
+20684,1,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=3.0",today,0.662,0.516,0.057,0.222,1470
+20685,1,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=3.0",today,0.789,0.703,0.08,0.15,1461
+20686,1,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=3.0",today,0.75,0.73,0.083,0.14,1449
+20687,1,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=3.0",today,0.584,0.445,0.046,0.227,1428
+20688,1,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=3.0",today,0.747,0.52,0.057,0.216,1443
+20689,1,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=3.0",today,0.87,0.683,0.076,0.154,1438
+20690,1,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=3.0",today,0.788,0.705,0.079,0.145,1439
+20691,1,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=3.0",today,0.839,0.54,0.059,0.172,1402
+20692,1,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=3.0",today,0.905,0.707,0.078,0.152,1384
+20693,1,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=3.0",today,0.883,0.744,0.082,0.14,1394
+20694,1,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=2.0",fresh signal,0.357,0.417,0.042,0.183,1386
+20695,1,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=3.0",fresh signal,0.415,0.463,0.048,0.182,1432
+20696,1,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=4.0",fresh signal,0.443,0.504,0.053,0.173,1470
+20697,1,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=2.0",fresh signal,0.787,0.569,0.062,0.159,1347
+20698,1,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=3.0",fresh signal,0.776,0.534,0.058,0.172,1468
+20699,1,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=4.0",fresh signal,0.752,0.533,0.058,0.18,1488
+20700,1,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=2.0",fresh signal,0.769,0.644,0.071,0.153,1405
+20701,1,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=3.0",fresh signal,0.813,0.636,0.071,0.15,1473
+20702,1,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=4.0",fresh signal,0.791,0.598,0.066,0.166,1496
+20703,1,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=2.0",fresh signal,0.764,0.619,0.067,0.147,1309
+20704,1,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=3.0",fresh signal,0.714,0.697,0.078,0.147,1424
+20705,1,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=4.0",fresh signal,0.686,0.673,0.076,0.147,1462
+20706,1,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=2.0",fresh signal,0.462,0.562,0.057,0.131,1127
+20707,1,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=3.0",fresh signal,0.403,0.475,0.048,0.152,1287
+20708,1,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=4.0",fresh signal,0.465,0.519,0.055,0.174,1372
+20709,1,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=2.0",fresh signal,0.701,0.56,0.058,0.15,1158
+20710,1,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=3.0",fresh signal,0.699,0.514,0.054,0.159,1291
+20711,1,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=4.0",fresh signal,0.684,0.535,0.058,0.17,1362
+20712,1,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=2.0",fresh signal,0.787,0.57,0.058,0.15,1143
+20713,1,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=3.0",fresh signal,0.793,0.705,0.079,0.137,1383
+20714,1,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=4.0",fresh signal,0.807,0.736,0.083,0.137,1390
+20715,1,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=2.0",fresh signal,0.727,0.603,0.061,0.141,994
+20716,1,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=3.0",fresh signal,0.637,0.642,0.07,0.143,1267
+20717,1,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=4.0",fresh signal,0.749,0.67,0.074,0.152,1331
+20718,1,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=2.0",fresh signal,0.418,0.564,0.057,0.199,1180
+20719,1,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=3.0",fresh signal,0.504,0.563,0.059,0.192,1293
+20720,1,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=4.0",fresh signal,0.566,0.493,0.051,0.17,1386
+20721,1,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=2.0",fresh signal,0.764,0.466,0.049,0.194,1104
+20722,1,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=3.0",fresh signal,0.739,0.53,0.056,0.164,1208
+20723,1,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=4.0",fresh signal,0.712,0.47,0.049,0.187,1343
+20724,1,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=2.0",fresh signal,0.963,0.674,0.067,0.142,1031
+20725,1,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=3.0",fresh signal,0.855,0.56,0.058,0.138,1234
+20726,1,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=4.0",fresh signal,0.828,0.738,0.083,0.137,1306
+20727,1,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=2.0",fresh signal,0.428,0.579,0.056,0.191,894
+20728,1,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=3.0",fresh signal,0.659,0.741,0.079,0.137,1102
+20729,1,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=4.0",fresh signal,0.689,0.705,0.078,0.151,1255
+20730,1,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=2.0",fresh signal,0.861,0.553,0.053,0.168,1072
+20731,1,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=3.0",fresh signal,0.831,0.559,0.057,0.195,1139
+20732,1,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=4.0",fresh signal,0.801,0.537,0.055,0.2,1226
+20733,1,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=2.0",fresh signal,0.909,0.744,0.079,0.148,890
+20734,1,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=3.0",fresh signal,0.962,0.736,0.079,0.162,1087
+20735,1,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=4.0",fresh signal,0.924,0.748,0.084,0.165,1155
+20736,1,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=2.0",fresh signal,0.403,0.672,0.069,0.142,658
+20737,1,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=3.0",fresh signal,0.64,0.876,0.098,0.117,871
+20738,1,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=4.0",fresh signal,0.677,0.849,0.095,0.131,1033
+20739,1,default,donchian,"donchian n_entry=20, n_exit=10, atr_k=2",today,0.322,0.548,0.05,0.152,1521
+20740,1,default,donchian,"donchian n_entry=20, n_exit=10, atr_k=2",fresh signal,0.322,0.548,0.05,0.152,1521
+20741,1,default,rsi2,"rsi2 thr=10, max_hold=5, max_pos=5",today,0.4,0.341,0.029,0.208,1688
+20742,1,default,rsi2,"rsi2 thr=10, max_hold=5, max_pos=5",fresh signal,0.401,0.323,0.026,0.219,1699
+20743,1,default,ibs,"ibs thr=0.2, max_pos=5",today,0.049,0.492,0.064,0.344,6870
+20744,1,default,ibs,"ibs thr=0.2, max_pos=5",fresh signal,-0.099,0.369,0.044,0.326,6766
+20745,1,default,boll_z,"boll_z z=2.0, max_pos=8",today,0.887,0.171,0.014,0.345,1575
+20746,1,default,boll_z,"boll_z z=2.0, max_pos=8",fresh signal,0.883,0.181,0.016,0.345,1559
+20747,1,default,sector_rel,"sector_rel lookback=5, entry_z=2.0, exit_z=0.5, max_hold=10, max_pos=8",today,0.911,0.491,0.064,0.267,1434
+20748,1,default,sector_rel,"sector_rel lookback=5, entry_z=2.0, exit_z=0.5, max_hold=10, max_pos=8",fresh signal,0.911,0.492,0.063,0.26,1435
+20749,2,seat,generated,generated-301bfd27,today,0.781,0.685,0.057,0.245,118
+20750,2,seat,generated,generated-301bfd27,fresh signal,0.33,0.455,0.017,0.121,166
+20751,2,seat,generated,generated-b9002ed3,today,1.027,0.753,0.091,0.21,2369
+20752,2,seat,generated,generated-b9002ed3,fresh signal,1.221,0.233,0.021,0.24,1752
+20753,2,seat,generated,generated-d837e7fd,today,0.877,1.086,0.123,0.237,243
+20754,2,seat,generated,generated-d837e7fd,fresh signal,0.933,1.093,0.122,0.237,247
+20755,2,seat,pairs,pairs-9c953b5e,today,0.664,0.637,0.014,0.042,40
+20756,2,seat,pairs,pairs-9c953b5e,fresh signal,0.711,0.614,0.013,0.042,40
+20757,2,seat,pairs,pairs-c6becdb9,today,0.533,0.885,0.018,0.028,35
+20758,2,seat,pairs,pairs-c6becdb9,fresh signal,0.47,0.895,0.019,0.028,36
+20759,2,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=3.0",today,0.434,0.493,0.051,0.172,1481
+20760,2,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=3.0",today,0.734,0.523,0.057,0.186,1508
+20761,2,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=3.0",today,0.79,0.6,0.067,0.165,1501
+20762,2,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=3.0",today,0.726,0.674,0.076,0.15,1481
+20763,2,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=3.0",today,0.48,0.477,0.05,0.161,1432
+20764,2,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=3.0",today,0.662,0.516,0.057,0.222,1470
+20765,2,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=3.0",today,0.789,0.703,0.08,0.15,1461
+20766,2,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=3.0",today,0.75,0.73,0.083,0.14,1449
+20767,2,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=3.0",today,0.584,0.445,0.046,0.227,1428
+20768,2,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=3.0",today,0.747,0.52,0.057,0.216,1443
+20769,2,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=3.0",today,0.87,0.683,0.076,0.154,1438
+20770,2,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=3.0",today,0.788,0.705,0.079,0.145,1439
+20771,2,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=3.0",today,0.839,0.54,0.059,0.172,1402
+20772,2,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=3.0",today,0.905,0.707,0.078,0.152,1384
+20773,2,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=3.0",today,0.883,0.744,0.082,0.14,1394
+20774,2,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=2.0",fresh signal,0.357,0.417,0.042,0.183,1386
+20775,2,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=3.0",fresh signal,0.415,0.463,0.048,0.182,1432
+20776,2,trend_ma,trend_ma,"trend_ma fast=10, slow=50, atr_k=4.0",fresh signal,0.443,0.504,0.053,0.173,1470
+20777,2,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=2.0",fresh signal,0.787,0.569,0.062,0.159,1347
+20778,2,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=3.0",fresh signal,0.776,0.534,0.058,0.172,1468
+20779,2,trend_ma,trend_ma,"trend_ma fast=10, slow=100, atr_k=4.0",fresh signal,0.752,0.533,0.058,0.18,1488
+20780,2,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=2.0",fresh signal,0.769,0.644,0.071,0.153,1405
+20781,2,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=3.0",fresh signal,0.813,0.636,0.071,0.15,1473
+20782,2,trend_ma,trend_ma,"trend_ma fast=10, slow=150, atr_k=4.0",fresh signal,0.791,0.598,0.066,0.166,1496
+20783,2,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=2.0",fresh signal,0.764,0.619,0.067,0.147,1309
+20784,2,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=3.0",fresh signal,0.714,0.697,0.078,0.147,1424
+20785,2,trend_ma,trend_ma,"trend_ma fast=10, slow=200, atr_k=4.0",fresh signal,0.686,0.673,0.076,0.147,1462
+20786,2,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=2.0",fresh signal,0.462,0.562,0.057,0.131,1127
+20787,2,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=3.0",fresh signal,0.403,0.475,0.048,0.152,1287
+20788,2,trend_ma,trend_ma,"trend_ma fast=20, slow=50, atr_k=4.0",fresh signal,0.465,0.519,0.055,0.174,1372
+20789,2,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=2.0",fresh signal,0.701,0.56,0.058,0.15,1158
+20790,2,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=3.0",fresh signal,0.699,0.514,0.054,0.159,1291
+20791,2,trend_ma,trend_ma,"trend_ma fast=20, slow=100, atr_k=4.0",fresh signal,0.684,0.535,0.058,0.17,1362
+20792,2,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=2.0",fresh signal,0.787,0.57,0.058,0.15,1143
+20793,2,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=3.0",fresh signal,0.793,0.705,0.079,0.137,1383
+20794,2,trend_ma,trend_ma,"trend_ma fast=20, slow=150, atr_k=4.0",fresh signal,0.807,0.736,0.083,0.137,1390
+20795,2,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=2.0",fresh signal,0.727,0.603,0.061,0.141,994
+20796,2,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=3.0",fresh signal,0.637,0.642,0.07,0.143,1267
+20797,2,trend_ma,trend_ma,"trend_ma fast=20, slow=200, atr_k=4.0",fresh signal,0.749,0.67,0.074,0.152,1331
+20798,2,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=2.0",fresh signal,0.418,0.564,0.057,0.199,1180
+20799,2,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=3.0",fresh signal,0.504,0.563,0.059,0.192,1293
+20800,2,trend_ma,trend_ma,"trend_ma fast=30, slow=50, atr_k=4.0",fresh signal,0.566,0.493,0.051,0.17,1386
+20801,2,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=2.0",fresh signal,0.764,0.466,0.049,0.194,1104
+20802,2,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=3.0",fresh signal,0.739,0.53,0.056,0.164,1208
+20803,2,trend_ma,trend_ma,"trend_ma fast=30, slow=100, atr_k=4.0",fresh signal,0.712,0.47,0.049,0.187,1343
+20804,2,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=2.0",fresh signal,0.963,0.674,0.067,0.142,1031
+20805,2,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=3.0",fresh signal,0.855,0.56,0.058,0.138,1234
+20806,2,trend_ma,trend_ma,"trend_ma fast=30, slow=150, atr_k=4.0",fresh signal,0.828,0.738,0.083,0.137,1306
+20807,2,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=2.0",fresh signal,0.428,0.579,0.056,0.191,894
+20808,2,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=3.0",fresh signal,0.659,0.741,0.079,0.137,1102
+20809,2,trend_ma,trend_ma,"trend_ma fast=30, slow=200, atr_k=4.0",fresh signal,0.689,0.705,0.078,0.151,1255
+20810,2,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=2.0",fresh signal,0.861,0.553,0.053,0.168,1072
+20811,2,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=3.0",fresh signal,0.831,0.559,0.057,0.195,1139
+20812,2,trend_ma,trend_ma,"trend_ma fast=50, slow=100, atr_k=4.0",fresh signal,0.801,0.537,0.055,0.2,1226
+20813,2,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=2.0",fresh signal,0.909,0.744,0.079,0.148,890
+20814,2,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=3.0",fresh signal,0.962,0.736,0.079,0.162,1087
+20815,2,trend_ma,trend_ma,"trend_ma fast=50, slow=150, atr_k=4.0",fresh signal,0.924,0.748,0.084,0.165,1155
+20816,2,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=2.0",fresh signal,0.403,0.672,0.069,0.142,658
+20817,2,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=3.0",fresh signal,0.64,0.876,0.098,0.117,871
+20818,2,trend_ma,trend_ma,"trend_ma fast=50, slow=200, atr_k=4.0",fresh signal,0.677,0.849,0.095,0.131,1033
+20819,2,default,donchian,"donchian n_entry=20, n_exit=10, atr_k=2",today,0.322,0.548,0.05,0.152,1521
+20820,2,default,donchian,"donchian n_entry=20, n_exit=10, atr_k=2",fresh signal,0.322,0.548,0.05,0.152,1521
+20821,2,default,rsi2,"rsi2 thr=10, max_hold=5, max_pos=5",today,0.4,0.341,0.029,0.208,1688
+20822,2,default,rsi2,"rsi2 thr=10, max_hold=5, max_pos=5",fresh signal,0.401,0.323,0.026,0.219,1699
+20823,2,default,ibs,"ibs thr=0.2, max_pos=5",today,0.049,0.492,0.064,0.344,6870
+20824,2,default,ibs,"ibs thr=0.2, max_pos=5",fresh signal,-0.099,0.369,0.044,0.326,6766
+20825,2,default,boll_z,"boll_z z=2.0, max_pos=8",today,0.887,0.171,0.014,0.345,1575
+20826,2,default,boll_z,"boll_z z=2.0, max_pos=8",fresh signal,0.883,0.181,0.016,0.345,1559
+20827,2,default,sector_rel,"sector_rel lookback=5, entry_z=2.0, exit_z=0.5, max_hold=10, max_pos=8",today,0.911,0.491,0.064,0.267,1434
+20828,2,default,sector_rel,"sector_rel lookback=5, entry_z=2.0, exit_z=0.5, max_hold=10, max_pos=8",fresh signal,0.911,0.492,0.063,0.26,1435

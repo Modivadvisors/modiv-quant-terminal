@@ -113,11 +113,15 @@ def apply_short_policy(s, cfg: dict | None, family_shadow_only: bool = False):
 # ----------------------------------------------------------------------------------------------
 def hold_from_rules(md: MarketData, cols: list[str], entry: pd.DataFrame, exit_: pd.DataFrame | None = None,
                     time_stop: int | None = None, atr_k: float | None = None, trail_pct: float | None = None,
-                    atr_n: int = 14) -> pd.DataFrame:
+                    atr_n: int = 14, fresh_signal: bool = False) -> pd.DataFrame:
     """Position state machine evaluated at each close (decision at t, trade at t+1).
 
     Enter when flat and ``entry`` is true. Exit when any of: ``exit_`` true; held ``time_stop``
     bars; close < entry close − k·ATR(at entry); close < peak close since entry × (1 − p).
+
+    By default a name whose ``entry`` is still true on the bar it is sold is bought back at that same close, so a
+    stop does nothing while the signal lasts. ``fresh_signal`` (D-063, proposed; no strategy uses it yet) keeps a
+    sold name out until ``entry`` has been false on a bar with a price.
     """
     E = entry.reindex(index=md.dates, columns=cols).fillna(False).to_numpy(bool)
     X = (exit_.reindex(index=md.dates, columns=cols).fillna(False).to_numpy(bool)
@@ -131,6 +135,7 @@ def hold_from_rules(md: MarketData, cols: list[str], entry: pd.DataFrame, exit_:
     entry_px = np.full(N, np.nan)
     stop_px = np.full(N, -np.inf)
     peak = np.full(N, np.nan)
+    armed = np.ones(N, bool)  # may be bought: not sold since the entry signal was last off
     for t in range(T):
         c = C[t]
         valid = np.isfinite(c)
@@ -146,8 +151,11 @@ def hold_from_rules(md: MarketData, cols: list[str], entry: pd.DataFrame, exit_:
             if trail_pct:
                 out |= in_pos & valid & (c < peak * (1 - trail_pct))
             in_pos &= ~out
+            if fresh_signal:
+                armed &= ~out
+        armed |= valid & ~E[t]
         # entries
-        new = ~in_pos & valid & E[t]
+        new = ~in_pos & valid & E[t] & armed
         if new.any():
             in_pos |= new
             age[new] = 0

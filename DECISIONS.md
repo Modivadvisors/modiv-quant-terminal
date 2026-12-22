@@ -553,3 +553,18 @@ Format: **D-NNN (date): decision.** Reason.
   - *Display:* a walk-forward backtest now stores the current parameters' own Sharpe, worst drop and CAGR, the tie counts, and whether the
     record is stitched or fixed. STRAT shows them under the stitched numbers. No gate reads them.
   - *Trials:* 901, counted as 19,768 to 20,668. No gate, seat or status changed, and no existing id.
+- **D-063 (2026-12-22): a stopped-out name needs a fresh signal (PROPOSED: built and off, waiting for Kai).** `hold_from_rules` checks entries right after
+  exits on the same bar. When a time, ATR or trailing stop fires while the entry signal is still on, the name is bought back at the same close, so the stop does nothing.
+  - *Size, since 2018:* `trend_ma`'s ATR stop never acted (7,892 of 7,892 bought back). Generated rules with a stop: 89% bought back, 393 of 403 rules
+    would hold something different, and in 127 no stop ever acted. Time stops of `pairs`, `rsi2`, `sector_rel`, `ibs`: about a third; `boll_z` 8%; `donchian` none.
+  - *Rule, written down before the first run:* after any exit, the entry signal must be off for one bar with a price before the name can be bought
+    again (`hold_from_rules(fresh_signal=True)`; no caller uses it yet). No new parameter. Passed over: dropping `atr_k` from `trend_ma` (leaves the
+    generated rules broken), waiting one bar (only adds costs), waiting N days (one more parameter to fit), keeping the behaviour and rewording the texts.
+  - *Seats:* 5 of 10 use this code, all shadows with $0; the live strategy doesn't. Two would change a lot and fall below the 0.5 shadow screen
+    (`generated-b9002ed3` Sharpe 0.75 to 0.23, `generated-301bfd27` 0.69 to 0.46); `generated-d837e7fd`, `pairs-9c953b5e` and `pairs-c6becdb9` barely move.
+  - *It is not an improvement in returns:* neutral for `trend_ma` (median Sharpe 0.60, with a working stop 0.56 to 0.60), neutral to worse elsewhere. The reason is
+    that the stored, explained and tested rule would be the one that runs.
+  - *What yes would change:* every caller passes `fresh_signal=True`, and the generated rules' text says so. That gives rules with a stop a new id and genome hash,
+    so the nightly run retires the three generated shadows and tests their new rules as new, counted trials (the D-060 path). The hand-written families
+    keep their ids, as in D-061. The texts in `explain.py` then become true. If no, those texts must stop promising the stop.
+  - *Trials:* 160, counted as 20,669 to 20,828. No gate, seat, status, id or behaviour changed. Numbers: `research/lab/notes/stops.md`.
