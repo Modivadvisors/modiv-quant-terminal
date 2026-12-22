@@ -118,3 +118,68 @@ abstains correctly (method validated), but the payoff it finds is 2020-21 only; 
 **Registered next (last batch):** delta flatness 1 and 3; one-session delay (trade at close t+1); long-only version hedged with SPY <= 25%;
 P3 complexity: ridge vs LightGBM on the same 31 ranked features + 2 states, 10-day target, same neutral book at 5d and 21d ageing.
 Expectation: LightGBM wins gross at 5d at most, neither positive net at a level that matters.
+
+**Run 5.** (net / gross / 2x / alpha t / halves)
+lcb delta=1: -0.05/0.77/-0.87/-0.7/0.22,-0.41; delta=3: 0.29/0.68/-0.10/0.6/0.17,0.50 (340 trades); delay to close t+1: 0.39/1.11/-0.33/0.5/0.97,-0.32
+long-only + SPY hedge <=25%: 0.76/0.82/0.71/1.1/0.84,0.69, dd -18%, turnover 0.04 (market beta 0.19, low exposure)
+ridge 31f hl5 -0.44/0.33/-1.21, hl21 -0.15/0.24/-0.54; LightGBM hl5 -0.04/1.45/-1.52, **hl21 0.57/1.30/-0.16/0.7/0.61,0.53**. My expectation was wrong: the
+non-linear learner keeps its gross edge when aged to 21d, the linear one does not.
+
+**Registered next, final batch:** (a) LightGBM hl21 with shuffled targets must give ~0 gross; (b) 5-seed average + no-trade band of one average
+position (Garleanu-Pedersen/Davis-Norman): should halve costs, keep gross; (c) same at hl42 for flatness; (d) long-only book: replace every picked stock by a
+random stock of the same day and volatility decile (20 draws). If random picks do as well, the "edge" is buying volatile stocks in stress, not selection.
+
+**Run 6 (final).** (net / gross / 2x / alpha t / halves)
+* LightGBM placebo (shuffled targets, hl21): -1.32/-0.27/-2.37: no gross edge, as required. 5 seeds, no band: 0.57/1.23/-0.09/0.7/0.56,0.58, so not seed luck.
+  Band of one average position: 0.04/0.31 (hl21), 0.20/0.41 (hl42). The band was too wide: it cut turnover 5x but kept only a quarter of gross Sharpe.
+* Long-only hurdle book vs random picks (same day, same volatility decile, 20 draws): 0.76 vs 0.34 +- 0.09 (max 0.52). About half the Sharpe is
+  just being long volatile stocks after stress; the rest is selection.
+* Selection only (each pick minus its decile mean; stock costs paid, hedge cost NOT paid): 1.36, 5.8%/yr, NW t 3.2, alpha t 2.97. Without the best
+  5/10/20 days: 4.0/2.8/1.0%/yr. Without the best 10 names: 4.0%/yr. The best decile of days carries 42% of exposure.
+* **Same book with the decile basket actually shorted, all costs: 1.16 net, 1.64 gross, 0.67 at 2x, alpha t 2.2, halves 1.34/0.96, dd -3.3%.**
+  Years: 2018 0.41, 2019 -1.15, 2020 1.68, 2021 1.71, 2022 0.87, 2023 1.46. Fails one gate (alpha t > 3).
+
+## 5. What was tried
+
+| Model | Net | 2x cost | alpha t | Verdict |
+|---|---|---|---|---|
+| Equal-weight prior-sign blend, best ageing (21d) | -0.01 | -0.46 | -1.4 | benchmark, no edge |
+| Cost-cone learner (idea 1) | -0.36 | -0.97 | -0.7 | failed: nothing to learn among slow books |
+| Hurdle on point forecast (idea 2) h=1 / h=2 | 0.05 / 0.17 | -0.27 / -0.16 | -0.8 / -0.4 | failed: placebo traded too (0.46) |
+| Hurdle, clustered lower bound, neutral, delta 1 / 2 / 3 | -0.05 / 0.40 / 0.29 | -0.87 / -0.30 / -0.10 | -0.7 / 0.4 / 0.6 | abstention works; not enough edge |
+| ... long picks + SPY hedge <= 25% | 0.76 | 0.71 | 1.1 | dd -18%, half is volatility exposure |
+| ... **long picks vs same-volatility basket** | **1.16** | **0.67** | **2.2** | promising, below the gates |
+| Ridge, 31 features, 5d / 21d | -0.44 / -0.15 | -1.21 / -0.54 | -2.2 / -1.3 | failed |
+| LightGBM 5 seeds, 21d | 0.57 | -0.09 | 0.7 | beats linear, dies at 2x cost |
+
+Predictions scored: P1 right. P2 half right (slower kernels chosen, but the worth ratio of 8-18 was in-sample fiction). P3 wrong twice: the cone did not beat
+the simple blend, and LightGBM did beat linear. P4 wrong for idea 1b/2 as first built, right after the clustered bound. Levy area: refuted.
+P6 not tested by portfolio; per event the payoff is similar across liquidity buckets (15/18/24 bp).
+
+## 6. Status of the promising one: NOT frozen
+Why not: (i) alpha t 2.2 < 3; (ii) the long-only cut was chosen after the bucket table showed longs pay 134 bp and shorts 47, and the hedge basket was
+invented as a placebo and became a hedge only after it looked good; (iii) 2020-21 supply much of the profit; (iv) delta was checked for flatness only
+in the two-sided book, where net went -0.05/0.40/0.29 for 1/2/3, i.e. not flat; (v) the short basket is ~80 names per decile and exceeds the 30% short limit on 21% of days;
+(vi) delisted holdings leave at the last price with no loss, which flatters a book that buys losers. Tuning it over alpha t 3 on this sample would be fitting.
+
+## 7. Next steps
+1. Freeze the exact rule now (delta 2, h 1, H 10, long picks, same-volatility hedge, shorts capped at 30%) and collect NEW evidence, not new variants: shadow
+   trading, or dev-split names outside this universe.
+2. Before that, two robustness checks only: delisting loss of -30% on vanished holdings; delta 1.5/2.5 on this version.
+3. If the LightGBM bundle is revisited, narrow the no-trade band (0.25) and restrict to rank <= 300.
+
+Trials: 33 ledger rows (28 after the restart). Diagnostic rows carry a `looks` field; counting looks, about 200. Two extra placebo seeds were run for trade counts only.
+Code: work/learning/ (feats.py, books.py, learner.py, wf.py, hurdle.py, t1-t9.py; build_all.py rebuilds the caches in 30 s).
+
+## 7. Replication on unseen stocks (written before the test, by the head of research)
+Rule 2c scored net 1.14, alpha t 2.2 after the tester was corrected (delisting losses, drift costs). It fails the alpha gate and was partly chosen after
+seeing results, so nothing more is tuned on these stocks. New evidence without touching 2024+: the **identical code and settings** on the stocks ranked
+1,001-2,000 by dollar volume, none of which were in the first universe on the same day. Costs are set higher: 20 bps a side.
+Mechanism prediction: paying for immediacy should be at least as large in thinner names, so gross return per trade is higher and the shuffled-target logic
+still abstains. **Pass:** net Sharpe > 0.5, alpha t > 2.0, both halves positive. **Fail:** anything else, and 2c goes to the dead-end list as sample luck.
+One run. No variants.
+
+### Result (one run, trial "hurdle-2c-REPLICATION-ranks-1001-2000")
+**FAIL.** Net Sharpe 0.35, alpha t 0.5, halves -1.05 / 0.78, only 75 trades in 5.5 years: at 20 bps a side the model almost always abstains, and what it
+traded did not pay. With so few trades this is weak evidence *against* the effect, but there is no evidence *for* it, and the pass rule was fixed in
+advance. Rule 2c is closed. Do not retune it on 2016-2023 and do not send it to the exam.

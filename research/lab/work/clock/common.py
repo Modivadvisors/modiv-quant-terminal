@@ -18,9 +18,9 @@ def T(name, w, d, hyp, ex="open", **kw):
     print("    gates:", gates(r) or "PASS", "| betas", r.get("betas")); sys.stdout.flush()
     return r
 
-def desc(name, hyp, table):
+def desc(name, hyp, table, looks=None):
     """descriptive regressions / correlations also go on the ledger (sharpe = nan)"""
-    n = lab.log_trial({"who":"clock","name":name,"hypothesis":hyp,"execution":"none","descriptive":True,"sharpe":float("nan"),"table":table}); print(f"[trial {n}] {name} (descriptive)")
+    n = lab.log_trial({"who":"clock","name":name,"hypothesis":hyp,"execution":"none","descriptive":True,"sharpe":float("nan"),"looks":looks or max(1,len(table)),"table":table}); print(f"[trial {n}] {name} (descriptive)")
 def nw(x, L):
     x = np.asarray(x, float); x = x[np.isfinite(x)]; e = x-x.mean(); v = e@e
     for k in range(1, L+1): v += 2*(1-k/(L+1))*(e[k:]@e[:-k])

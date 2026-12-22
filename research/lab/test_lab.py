@@ -42,6 +42,28 @@ def test_timing_uses_the_next_open():
     assert lab.simulate(w, d, "intraday")["gross"].iloc[101] == pytest.approx(g.iloc[101])
 
 
+def test_a_collapsed_stock_that_stops_trading_costs_its_holder():
+    d = synth()
+    for f in ("open", "close", "high", "low"):
+        d.__dict__[f].iloc[700:, 5] = np.nan
+        d.__dict__[f].iloc[600:700, 5] *= np.linspace(1, 0.2, 100)
+        d.__dict__[f].iloc[700:, 6] = np.nan  # a takeover: no collapse before the end
+    w = pd.DataFrame(0.0, d.close.index, d.close.columns)
+    w.iloc[650:, [5, 6]] = 0.1
+    s = lab.simulate(w, d)
+    assert d.delisting.iloc[700, 5] == lab.DELIST_LOSS and d.delisting.iloc[700, 6] == 0
+    assert s["gross"].iloc[700] == pytest.approx(0.1 * lab.DELIST_LOSS)
+
+
+def test_rebalancing_after_drift_is_charged_but_a_single_full_position_is_not():
+    d = synth()
+    w = pd.DataFrame(0.0, d.close.index, d.close.columns)
+    w["S1"] = 1.0
+    assert lab.simulate(w, d)["turnover"].iloc[5:].max() < 1e-9
+    w["S1"], w["S2"] = 0.5, 0.5
+    assert lab.simulate(w, d)["turnover"].iloc[5:].mean() > 1e-3
+
+
 class Honest:
     @staticmethod
     def weights(d):

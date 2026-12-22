@@ -24,4 +24,4 @@ if __name__=="__main__":
     print(len(syms),"symbols; bars",np.isfinite(R["close"]).sum(),"memory MB",sum(a.nbytes for a in R.values())/1e6)
     c=np.isfinite(R["close"]); print("early closes:",[str(x)[:10] for x in days[(c[:,12].sum(1)<.3*np.maximum(1,c[:,3].sum(1)))]][:30])
     e=pd.DataFrame(R["close"][:,12],days,syms); D=d.close.reindex(columns=syms); r1=e.pct_change(fill_method=None); r2=D.pct_change(fill_method=None)
-    print("last bar vs daily close, return diff >0.5%:",float(((r1-r2).abs()>.005).where(r1.notna()&r2.notna()).stack().mean()))
+    print("last bar vs daily close, return diff >0.5%:",float(((r1-r2).abs()>.005).where(r1.notna()&r2.notna()).stack().dropna().mean()))

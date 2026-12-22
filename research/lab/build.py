@@ -1,6 +1,7 @@
 """Turn the downloaded bars into the research panels and seal the exam period.
 
-    python research/lab/build.py
+    python research/lab/build.py          # panel/dev and panel/exam
+    python research/lab/build.py next     # panel/dev_next: ranks 1,001-2,000, for replications
 
 ``panel/dev``    : 2016-01-01 .. 2023-12-31. The only data researchers may look at.
 ``panel/exam``   : full history through 2026-12-18. Read only by ``lab.exam`` (once per finalist).
@@ -12,6 +13,7 @@ picking today's winners. Known limit: tickers reused by a new company are stitch
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2] / "engine" / ".cache" / "research"
 DEV_END = "2023-12-31"
 FIELDS = ("open", "high", "low", "close", "volume", "vwap", "trades")
 TOP = 1000
+NEXT = (1001, 2000)  # a second, disjoint universe: replication on stocks the first tests never saw
 
 
 def etf_mask(a: pd.DataFrame) -> pd.Series:
@@ -60,6 +63,7 @@ def twins(V: pd.DataFrame, status: pd.Series) -> dict[str, pd.Series]:
 
 
 def main() -> None:
+    second = len(sys.argv) > 1 and sys.argv[1] == "next"
     long = pd.concat([pd.read_parquet(p) for p in sorted((ROOT / "daily").glob("*.parquet"))], ignore_index=True)
     long["date"] = long["ts"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
     long = long.drop_duplicates(["symbol", "date"], keep="last")
@@ -82,14 +86,16 @@ def main() -> None:
     # the 'all'-adjusted price is below the real one for dividend payers, so this $5 floor is slightly strict
     ok = (C.shift(1) >= 5) & (C.notna().cumsum().shift(1) >= 126)
     rank = med.where(ok).rank(axis=1, ascending=False)
-    member = rank <= TOP
+    member = (rank >= NEXT[0]) & (rank <= NEXT[1]) if second else rank <= TOP
+    if second:
+        member["SPY"] = rank["SPY"].notna()  # the hedge and the market factor
     syms = member.columns[member.any()]
     P = {f: x[syms].astype("float32") for f, x in P.items()}
     P["member"], P["adv"], P["rank"] = member[syms], med[syms].astype("float32"), rank[syms].astype("float32")
     a = pd.read_parquet(ROOT / "assets.parquet").drop_duplicates("symbol").set_index("symbol")
     a["etf"] = etf_mask(a)
     meta = a.reindex(syms)[["name", "exchange", "status", "etf", "shortable", "easy_to_borrow"]]
-    for split, end in (("dev", DEV_END), ("exam", None)):
+    for split, end in ((("dev_next", DEV_END),) if second else (("dev", DEV_END), ("exam", None))):
         d = ROOT / "panel" / split
         d.mkdir(parents=True, exist_ok=True)
         for f, x in P.items():
@@ -98,6 +104,8 @@ def main() -> None:
             y.loc[:, live].to_parquet(d / f"{f}.parquet")
         meta.loc[P["member"].loc[:end].any()].to_parquet(d / "meta.parquet")
         print(split, y.loc[:, live].shape, y.index[0].date(), y.index[-1].date())
+    if second:
+        return
     stock = ~meta["etf"].astype(bool)
     dev_rank = P["rank"].loc[:DEV_END].where(P["member"].loc[:DEV_END])
     top = dev_rank.median()[dev_rank.notna().sum() > 1000].nsmallest(160).index

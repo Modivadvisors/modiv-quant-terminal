@@ -87,16 +87,18 @@ def main() -> None:
     dev, ex = s.loc[:"2023-12-31"], s.loc[EXAM_START:]
     r = summarize(ex, d)
     sk, ku = skew_kurt(ex["net"])
-    v = float(np.nanvar([np.nan if t.get("sharpe") is None else t["sharpe"] for t in trials])) if len(trials) > 2 else 0.25
+    full = [t["sharpe"] for t in trials if t.get("sharpe") and t.get("days", 0) > 250]  # not the diagnostic rows
+    v = float(np.nanvar(full)) if len(full) > 2 else 0.25
+    n_trials = sum(int(t.get("looks") or 1) for t in trials)  # one row can cover many comparisons
     # the exam itself is untouched, so its multiple-testing penalty is the number of finalists who sat it
     r["dsr_exam"] = deflated_sharpe(r["sharpe"], len(ex), len(past) + 1, v, sk, ku)["dsr"]
-    r["dsr_dev_all_trials"] = deflated_sharpe(summarize(dev, d)["sharpe"], len(dev), len(trials), v, *skew_kurt(dev["net"]))["dsr"]
+    r["dsr_dev_all_trials"] = deflated_sharpe(summarize(dev, d)["sharpe"], len(dev), n_trials, v, *skew_kurt(dev["net"]))["dsr"]
     row = {"name": name, "sha": sha, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "hypothesis": m.HYPOTHESIS,
-           "trials_so_far": len(trials), "result": r}
+           "trials_so_far": n_trials, "result": r}
     # the database accepts one row per name, so this is the moment the attempt is used up
     ledger._rest("POST", "research_exams", headers={"Prefer": "return=minimal"},
                  json={"name": name, "sha": sha, "hypothesis": m.HYPOTHESIS,
-                       "result": ledger.clean(json.loads(json.dumps({**r, "trials_so_far": len(trials)}, default=float)))})
+                       "result": ledger.clean(json.loads(json.dumps({**r, "trials_so_far": n_trials}, default=float)))})
     with open(LOG, "a") as f:
         f.write(json.dumps(row, default=float) + "\n")
     print(json.dumps(r, indent=1, default=float))

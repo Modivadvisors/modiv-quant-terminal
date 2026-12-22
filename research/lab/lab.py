@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import time
 from dataclasses import dataclass
 from functools import cached_property
@@ -28,6 +29,7 @@ ANN = np.sqrt(252)
 MAX_ABS_RET = 3.0  # above this it is a data error. Real squeezes (GME +135%) stay in, or short books would look too good
 BAD_DAYS = pd.read_csv(HERE / "bad_days.csv", parse_dates=["date"])  # false jumps: checked against a second vendor
 BORROW = 0.005     # yearly borrow fee on shorts
+DELIST_LOSS = -0.30  # paid by a holder when a collapsed stock stops trading for good (Shumway 1997)
 
 
 @dataclass
@@ -78,9 +80,13 @@ class Data:
 
     @cached_property
     def cost_bps(self) -> pd.DataFrame:
-        """One-way cost: 5 bps in the top 300 (the engine's floor), 8 to rank 600, 12 beyond."""
+        """One-way cost: 5 bps in the top 300 (the engine's floor), 8 to rank 600, 12 to 1,000, 20 beyond."""
         r = self.rank
-        return pd.DataFrame(np.select([r <= 300, r <= 600], [5.0, 8.0], 12.0), index=r.index, columns=r.columns)
+        return pd.DataFrame(np.select([r <= 300, r <= 600, r > 1000], [5.0, 8.0, 20.0], 12.0), index=r.index, columns=r.columns)
+
+    @cached_property
+    def delisting(self) -> pd.DataFrame:
+        return _delisting(self)
 
     @cached_property
     def factors(self) -> pd.DataFrame:
@@ -97,8 +103,13 @@ def _clean(x: pd.DataFrame, jump: bool = False) -> pd.DataFrame:
 
 
 def load() -> Data:
-    """The development data. The exam period (2024 on) is sealed; see ``exam.py``."""
-    return Data("dev")
+    """The development data. The exam period (2024 on) is sealed; see ``exam.py``.
+
+    ``LAB_PANEL=dev_next`` gives the replication universe instead (ranks 1,001-2,000)."""
+    split = os.environ.get("LAB_PANEL", "dev")
+    if split not in ("dev", "dev_next"):
+        raise PermissionError(split)
+    return Data(split)
 
 
 def neutral(score: pd.DataFrame, mask: pd.DataFrame, gross: float = 1.0, q: float | None = None) -> pd.DataFrame:
@@ -113,22 +124,45 @@ def neutral(score: pd.DataFrame, mask: pd.DataFrame, gross: float = 1.0, q: floa
         + neg.div(-neg.sum(axis=1).replace(0, np.nan), axis=0).mul(side).fillna(0)
 
 
+def _delisting(d: Data) -> pd.DataFrame:
+    """The loss on the first session after a stock's last trade. Takeovers end near their price and cost nothing;
+    a stock that had lost half its value in six months is assumed to be worth 30% less than its last print."""
+    out = pd.DataFrame(0.0, d.close.index, d.close.columns)
+    last = d.close.apply(pd.Series.last_valid_index)
+    end = len(d.close) - 10
+    for s, t in last.dropna().items():
+        i = d.close.index.get_loc(t)
+        if i < end:
+            past = d.px[s].iloc[max(0, i - 126)]
+            if past > 0 and d.px[s].iloc[i] / past < 0.5:
+                out.iat[i + 1, out.columns.get_loc(s)] = DELIST_LOSS
+    return out
+
+
 def simulate(w: pd.DataFrame, d: Data, execution: str = "open", mult: float = 1.0) -> pd.DataFrame:
-    """Daily gross, cost, net and turnover of a weight matrix (fractions of the book)."""
+    """Daily gross, cost, net and turnover of a weight matrix (fractions of the book).
+
+    The book is traded back to its target every day, so turnover is measured from yesterday's weights after
+    they drifted with prices, not from yesterday's targets."""
     w = w.reindex(index=d.close.index, columns=d.close.columns).fillna(0.0)
     h = w.shift(1).fillna(0.0).where(d.open.notna() & d.close.notna(), 0.0)  # decided at t, traded on t+1
     bps = d.cost_bps.fillna(12.0) * mult / 1e4
-    if execution == "open":
-        g = (h.shift(1).fillna(0) * d.gap.fillna(0)).sum(axis=1) + (h * d.intra.fillna(0)).sum(axis=1)
-        dw = h.diff().fillna(h).abs()
-    elif execution == "close":
-        g = (h.shift(1).fillna(0) * d.ret.fillna(0)).sum(axis=1)
-        dw = h.diff().fillna(h).abs()
+    prev = h.shift(1).fillna(0)
+    gap, intra = d.gap.fillna(0) + d.delisting, d.intra.fillna(0)
+    if execution in ("open", "close"):
+        if execution == "open":
+            g = (prev * gap).sum(axis=1) + (h * intra).sum(axis=1)
+            r = (1 + intra.shift(1).fillna(0)) * (1 + gap) - 1  # open to open
+        else:
+            r = d.ret.fillna(0) + d.delisting
+            g = (prev * r).sum(axis=1)
+        drifted = (prev * (1 + r)).div(1 + (prev * r).sum(axis=1), axis=0)
+        dw = (h - drifted).abs()
     elif execution == "overnight":
-        g = (h.shift(1).fillna(0) * d.gap.fillna(0)).sum(axis=1)
+        g = (prev * gap).sum(axis=1)
         dw = 2 * h.abs()
     elif execution == "intraday":
-        g = (h * d.intra.fillna(0)).sum(axis=1)
+        g = (h * intra).sum(axis=1)
         dw = 2 * h.abs()
     else:
         raise ValueError(execution)
@@ -216,13 +250,13 @@ def log_trial(row: dict) -> int:
 def test(name: str, w: pd.DataFrame, d: Data, who: str, hypothesis: str, execution: str = "open",
          show: bool = True, extra: dict | None = None) -> dict:
     """Simulate, summarize, attribute and log one trial. Returns the summary (``series`` holds the daily rows)."""
-    if d.split != "dev":
+    if d.split not in ("dev", "dev_next"):
         raise PermissionError("only the dev split can be tested here")
     s = simulate(w, d, execution)
     if not s["exposure"].gt(0).any():
         raise ValueError(f"{name}: the weights are empty")
     r = summarize(s, d)
-    n = log_trial({"who": who, "name": name, "hypothesis": hypothesis, "execution": execution, **(extra or {}), **r})
+    n = log_trial({"who": who, "name": name, "hypothesis": hypothesis, "execution": execution, "panel": d.split, **(extra or {}), **r})
     if show:
         print(f"[trial {n}] {name}: Sharpe {r['sharpe']:.2f} net / {r['sharpe_gross']:.2f} gross / {r['sharpe_2x_cost']:.2f} at 2x cost"
               f" | t {r['t']:.1f} | alpha t {r.get('alpha_t', float('nan')):.1f} (R2 {r.get('r2', float('nan')):.2f})"
