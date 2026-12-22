@@ -43,11 +43,16 @@ class Data:
     close = cached_property(lambda s: s._f("close").astype(float))
     volume = cached_property(lambda s: s._f("volume").astype(float))
     vwap = cached_property(lambda s: s._f("vwap").astype(float))
-    trades = cached_property(lambda s: s._f("trades").astype(float))
     adv = cached_property(lambda s: s._f("adv").astype(float))      # median $ volume, known at the previous close
     rank = cached_property(lambda s: s._f("rank").astype(float))    # liquidity rank that day (1 = most traded)
     member = cached_property(lambda s: s._f("member").astype(bool))
     meta = cached_property(lambda s: s._f("meta"))
+
+    @cached_property
+    def trades(self) -> pd.DataFrame:
+        """Trade counts. Broken prints (2021-10-25: about 490 stocks) are blanked against their own past."""
+        x = self._f("trades").astype(float)
+        return x.where(x >= 0.05 * x.rolling(21, min_periods=5).median().shift(1).fillna(0))
 
     @cached_property
     def stocks(self) -> pd.DataFrame:

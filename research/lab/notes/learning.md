@@ -98,3 +98,23 @@ beta = walk-forward ridge on the 10-day open-to-open factor-residual return stre
 changes sign or 10 days pass without a new trigger. New entries stop at gross 1. Hedge with SPY to dollar neutral.
 Predictions: trades cluster in stress; payoff per trade > cost; higher h = fewer, better trades; interaction with volume shock NEGATIVE (news does
 not revert); shuffled targets -> almost no trades. Danger: extreme losers are where bad news and delisting sit.
+
+**Run 3, idea 2 as registered: FAILED, and the placebo is what shows why.**
+hurdle h=1 net 0.05 (2x -0.27, alpha t -0.8, dd -35%), h=2 net 0.17 (2x -0.16, dd -31%); shuffled-target placebo still made 6,385 trades and
+scored 0.46 net by luck. (i) A hurdle on a point forecast is not abstention: sigma x estimation noise clears it. (ii) The book is
+factor risk (momentum +0.54, low-vol -0.50, R2 0.59), so Sharpe here measures factor luck.
+Event diagnostic (factor-residual 10-day payoff, walk-forward forecast; t day-clustered): predicted/round-trip 0-1x pays 1-2 bp, 1-2x 5 bp (t 1.1),
+2-4x 15 bp (t 1.7), >4x **99 bp (t 2.9; predicted 98; round trip 14)**, longs 134, shorts 47. By year for >1x: 2019 -25, 2020 +60 (t 3.3), 2022 +12,
+others ~0. The price of immediacy exists but is paid in stress only.
+
+**Fix, registered before running (2b).** Enter only if |e| - 2 se(e) > round trip, se from a sandwich covariance clustered in 10-day blocks (x'Vx);
+and project the book off the 10 statistical factors + dollars. Predictions: placebo trades almost vanish; most days flat; 2020 dominates.
+If 2020 dominates completely this is one observation, not a strategy.
+
+**Run 4, idea 2b.** LCB + neutral: net 0.40, gross 1.10, 2x -0.30, alpha t 0.4, halves 1.13/-0.50, dd -9%, 2,386 trades. Point forecast with h=4
+(chosen after seeing the buckets, for information): net -0.05, halves 0.41/-0.78. Shuffled-target placebos: 30, 2 and 0 trades. So the clustered bound
+abstains correctly (method validated), but the payoff it finds is 2020-21 only; 2022 -1.01, 2023 -0.18.
+
+**Registered next (last batch):** delta flatness 1 and 3; one-session delay (trade at close t+1); long-only version hedged with SPY <= 25%;
+P3 complexity: ridge vs LightGBM on the same 31 ranked features + 2 states, 10-day target, same neutral book at 5d and 21d ageing.
+Expectation: LightGBM wins gross at 5d at most, neither positive net at a level that matters.

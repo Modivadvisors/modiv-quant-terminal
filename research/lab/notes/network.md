@@ -65,3 +65,28 @@ about the signal's half-life, then lower it.
   Breakeven 2.8 bps a side. Only 2020 was positive. As predicted by the literature: the public version is dead after costs.
 - H1/H2 one-day shocks (trials 280-293, daily regressions): own-move reversal has the right sign but |t| <= 1.5; the volume
   interaction flips sign between halves; neighbours' gap spills over at t 1.5 on day one and is gone afterwards; placebo graph ~0.
+- H1/H2 on moves accumulated over 5 and 21 days (trials 294-303): own 5-day reversal t -1.6..-2.0 (worth ~3 bps a week per sd: below
+  costs). High-volume monthly moves continue (t 2.6, both halves; known: short-term momentum). Neighbours' push is not reliable.
+  The one large number: **the overnight return of a stock's peer group over the last month reverses over the next month**
+  (t -3.3, both halves), while the stock's own overnight return does not matter. It was found among ~70 coefficients, so a
+  t of 3.3 is close to what luck gives (expected max |t| ~2.7). It becomes H5 and gets its own test with fresh predictions.
+
+### H5 (written after trial 303, before its portfolio tests): theme demand at the open
+Buyers who want a *theme* (retail, thematic ETF creations, overnight macro bets) trade at or before the open and pay up for all its
+members at once. Within-industry stat arb is neutral to the theme, so nobody who watches single names corrects it. Correction
+comes slowly from allocators. Signal: `s_i = -sum_j W_ij * (21-day residual gap return of j)`, W from the correlation graph.
+Predictions: (a) portfolio gross Sharpe > 0 in both halves with low turnover; (b) random graph: zero; (c) the intraday part of
+the peers' return is weaker; (d) it is not the one-month reversal or low-vol factor (alpha t).
+- H5 book (trials 311-316): gross 0.35, net -0.02, halves 0.36/-0.27. Random graph -0.44 gross, intraday part 0.05 gross. The sign and
+  the placebo agree with the story, but the size does not: the t of 3.3 was mostly luck plus overlapping windows. **Not an edge.**
+- H3 emergent modes (330-331): 3.9 modes a day sit above the random-matrix edge, so rotation is real, but fading them earns gross 0.32 and
+  fading everything BUT them earns 0.40. The placebo is as good: rotation does not mark flows. **Rejected.**
+- H4 Hodge (332-333): gradient gross 0.21, cyclic gross 0.63, breakeven 0.4 and 1.0 bps at 100%+ daily turnover. The theorem holds
+  (gradient = delayed beta, no money in it); the cyclic part has a trace of signal, 5-12x too small for our costs. **Rejected.**
+
+### H6 (written before testing): trade only what pays its own cost
+All weak pieces have a sign and a size. Combine the 14 pre-declared features of trials 294-303 (no selection) with walk-forward
+coefficients (daily cross-sectional regressions known h days ago, each shrunk by t^2/(1+t^2)), forecast in return units
+`mu_i = sigma_i * b'x_i`, and open only when `|mu_i| > round-trip cost`, close when mu changes sign (optimal-stopping form for linear costs).
+Predictions: turnover falls by 5x or more, gross per trade > 10 bps, profits sit in high residual-vol names and stressed markets.
+If net Sharpe is still < 0.5, daily price/volume residuals in liquid US stocks have no tradeable edge for us.

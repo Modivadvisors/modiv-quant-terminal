@@ -78,3 +78,21 @@ Placebo: the same r_D on days without a gap must have b <= 0.
 - **F (trade that quiet-day reversal): real gross, too expensive, not new.** Gross 0.53, net -0.09; in stressed markets 0.67 / 0.28. Alpha t negative:
   the 1-week and 1-month reversal factors span it (R2 0.6-0.7).
 - **G (attention gaps fade): noise.** Picked from ~60 diagnostic coefficients; gross 0.25, net -0.14.
+### Added before testing: I. Index flow versus index news
+Vol-target funds, leveraged-ETF rebalancers and redeemed mutual funds must sell in the day session whatever the price; macro news mostly
+arrives when the market is shut. So a basket's 5-day fall that happened by DAY is pressure (E[r(5)] > 0), the same fall by NIGHT is news (zero).
+Score I = -(sum of 5 day returns)/sd, minus the same for night in the placebo. Trade broad equity ETFs only: cheap, no shorts needed.
+Pre-set: enter when the z-score is above 1, hold 5 days (overlapping), equal weight. Placebo: the night leg.
+- **I (index flow v. news): right sign, right placebo, not enough.** Day-made 5-day falls bounce 32 bps per unit traded, night-made falls -2 bps. Net Sharpe 0.44,
+  alpha t -1.0: mostly market beta. **I2 (sold by day AND bought at night):** 0.54 at 5 days, 0.56 at 3, 0.69 at 10 (alpha t 1.3); the mirror case -0.16.
+  The cross-sectional ETF version is dead (gross 0.08), so the effect is a common, market-wide one.
+Next predictions, written before testing: (a) country ETFs whose home market is shut in US hours: the US day session is almost pure US flow, so the bounce must be
+at least as large; (b) long I2 minus short the mirror removes the market and must keep a positive alpha; (c) thresholds 0.75-1.25 must give similar results.
+- **I2 follow-ups: consistent, weak.** (a) 15 Asia/EM ETFs: Sharpe 0.39, 43 bps break-even, right sign but second half 0.15; (b) long-short 0.35, alpha t 1.9
+  (best alpha so far, below 3); (c) thresholds 0.75 / 1 / 1.25 at 10 days: 0.72 / 0.69 / 0.61, flat. The 10-day hold was seen after 3 and 5, so 0.69 is flattered.
+  Invested ~10% of the time; usable at most as a timing overlay on an index position, not a stand-alone model.
+### Half-hour tests, fixed before opening the files (small set, most liquid names first)
+H1 facts: same-slot continuation at 1-5 days against adjacent-slot placebo; last-half-hour move v. next day.
+H2 (closing pressure, D): fade the last-half-hour move that the rest of the day does not explain; fill at next 09:30 bar open, hold 1 and 5 days.
+H3 (C): programme signature. H4: split I2's day leg into first half hour / midday / last hour; forced flow predicts the bounce comes from midday + last hour.
+All fills: next bar open, 5 bps a side.
