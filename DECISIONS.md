@@ -516,3 +516,20 @@ Format: **D-NNN (date): decision.** Reason.
     `high52-66a79029` (D-055), where several stocks can sit exactly at their one-year high: the list order affected its holdings
     on 41 of 2,256 days since 2018, last in September 2024. Also `high52-a93fa6f2` (shadow, 229 days) and, rarely, `ibs` and
     `reversal_5d`.
+- **D-061 (2026-12-22): the 52-week-high strategies hold every stock tied at its high (Kai: "Build the tie rule").** Every stock
+  exactly at its one-year high scores 1.0. With more of them than slots, the first in our list won; with at least twice as many,
+  the average rank dropped them all and the book went to cash. Now all are held, in smaller equal slices with the same total
+  exposure (`rank(method="min")` and `share_ties=True` in `make_high52`). This closes the point D-060 left to Kai for this family.
+  - *Live `high52-66a79029`, 2018 to Dec 22, 2026, measured costs:* 14.25% to 14.39% a year, Sharpe 0.870 to 0.877, worst drop 28.6%
+    both ways. Reversed list 14.51%, 20 random lists 14.12% to 14.58%. Only two monthly rebalances had more than 15 tied (Oct 2021:
+    16, Aug 2024: 19), none reached 30. Shadow `high52-a93fa6f2`: 12.29% to 12.63% a year, Sharpe 0.805 to 0.827. Chosen because the
+    list order no longer matters, not for the return.
+  - *Trials:* 56, counted as 19,712 to 19,767. Ids, seats, statuses and gates are unchanged; so are the live holdings on Dec 22. The
+    first possible effect is the month-end rebalance.
+  - *Passed over:* `share_ties` alone (still goes to cash when twice as many tie); a second ranking signal as tie-breaker (one more
+    choice to fit).
+  - *Correction to D-055:* its 20.3% worst drop belongs to the walk-forward record, which switches parameters every six months. The
+    rule that trades (15 stocks, 85%) fell 28.6% in Feb-Mar 2020, more than the baseline's 21%. That record itself hangs on a tie: three
+    parameter sets had the same training Sharpe for early 2020 and the first one tried won (20.2% or 28.9%, depending on the order).
+    That bug is still open.
+  - *Not changed:* `ibs` and `reversal_5d` still use "first columns win"; ties there are rare.

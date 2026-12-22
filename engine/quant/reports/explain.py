@@ -230,7 +230,7 @@ def _vol_target(s, p):
 def _high52(s, p):
     return (f"How close {_universe(s)} are to their highest price of the past year.",
             f"Once a month, buy the {p['n']} closest, if within {1 - p['min_ratio']:.0%} of that high.",
-            f"Equal slices of 1/{p['n']}.", "At a monthly check, when others are closer to their highs.",
+            f"Equal slices of 1/{p['n']}, smaller if more are right at their high.", "At a monthly check, when others are closer to their highs.",
             "People hesitate to buy at a high, so good news gets priced in slowly and the climb continues.")
 
 

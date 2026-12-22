@@ -496,17 +496,19 @@ def make_vol_target(p, universe):
 
 
 def make_high52(p, universe):
-    """52-week-high momentum: hold stocks trading closest to their 1-year high."""
+    """52-week-high momentum: hold stocks trading closest to their 1-year high. Every stock exactly at its high
+    scores 1.0, so when more than ``n`` are, all of them share the book instead of the first in the list (D-061)."""
     def fn(md, st, s):
         cols = s.symbols(md)
         ratio = md.px("close")[cols] / md.px("close")[cols].rolling(252, min_periods=200).max()
-        rank = ratio.rank(axis=1, ascending=False)
+        rank = ratio.rank(axis=1, ascending=False, method="min")
         held = (rank <= p["n"]) & (ratio >= p["min_ratio"])
-        w = size_positions(held, md, "equal", p["n"], score=ratio)
+        w = size_positions(held, md, "equal", p["n"], score=ratio, share_ties=True)
         return hold_between_rebalances(w, rebalance_mask(md.dates, "monthly"))
     return Strategy("high52", f"52-week-high top {p['n']}", p, universe, fn,
                     hypothesis=(f"Monthly, hold the {p['n']} stocks closest to their 52-week high (at least "
-                                f"{int(p['min_ratio'] * 100)}% of it). Rationale: investors anchor on the 52-week high and are slow "
+                                f"{int(p['min_ratio'] * 100)}% of it); if more are exactly at their high, hold them all in "
+                                "smaller slices. Rationale: investors anchor on the 52-week high and are slow "
                                 "to push prices through it, so stocks near their highs keep drifting up as good news gets priced "
                                 "in (George-Hwang 2004)."),
                     exit_rules={"rebalance": "monthly"}, expected_hold_days=21)
