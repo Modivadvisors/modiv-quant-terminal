@@ -1,0 +1,32 @@
+# TEMPORARY: measures walk-forward ties in the intraday families (research/lab/notes/ties.md). Reads the cached
+# market data only: no keys, no database, no orders. Deleted once the numbers are in.
+name: ties-temporary
+on:
+  push:
+    branches: [claude/awesome-cerf-0gzkji]
+    paths: [".github/workflows/ties.yml"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m venv engine/.venv
+          engine/.venv/bin/pip install --quiet -e engine
+      - uses: actions/cache/restore@v4
+        with:
+          path: engine/.cache
+          key: data-v1-${{ github.run_id }}
+          restore-keys: data-v1-
+          fail-on-cache-miss: true
+      - env:
+          OMP_NUM_THREADS: "1"
+        run: |
+          engine/.venv/bin/python research/lab/work/ties/measure.py --cache engine/.cache --intraday --full --out out
+          for f in out/*.json; do echo "RESULT $(gzip -9 < "$f" | base64 -w0)"; done

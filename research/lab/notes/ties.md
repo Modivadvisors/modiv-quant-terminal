@@ -32,3 +32,8 @@ run check that the order was reproduced.
 
 **Trials.** Every backtest counts, repeats included, plus three re-stitched records per family (reverse, rule, average).
 **The rule doesn't change after the results**, whichever way they point.
+
+**Added after the first run (the rule is unchanged).** The nightly run tries a different part of each grid every night, and D-059's costs
+changed which part. So each daily family is measured a second time on its whole grid (`--full`), as an upper bound. The intraday
+families need 15-minute bars, which only the GitHub Actions cache holds, so they run there, on the whole grid, with the nightly's 20 sets
+analysed as a subset.

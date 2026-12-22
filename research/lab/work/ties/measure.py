@@ -1,12 +1,14 @@
 """How often do walk-forward training ties decide the record? Plan and rule: research/lab/notes/ties.md.
 
     python measure.py --md md.pkl --out DIR              # daily families, one process per family
-    python measure.py --cache engine/.cache --intraday --out DIR   # intraday families, from cached bars (no keys)
+    python measure.py --md md.pkl --full --out DIR       # the same on every family's whole grid
+    python measure.py --cache engine/.cache --intraday --full --out DIR   # intraday, from cached bars (no keys)
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import pickle
 import sys
@@ -24,7 +26,7 @@ from quant.config import load_config, load_universe  # noqa: E402
 from quant.data.cache import ParquetCache  # noqa: E402
 from quant.data.panel import build_daily_panel, estimate_spreads_bps  # noqa: E402
 from quant.features.primitives import FeatureStore  # noqa: E402
-from quant.generator.generator import TrialLog, optuna_family  # noqa: E402
+from quant.generator.generator import Trial, TrialLog, evaluate_in_sample, optuna_family  # noqa: E402
 from quant.generator.pipeline import _optuna_intraday  # noqa: E402
 from quant.strategies.intraday import INTRADAY_FAMILIES, _regular_session  # noqa: E402
 from quant.strategies.library import FAMILIES  # noqa: E402
@@ -37,6 +39,7 @@ TONIGHT = {"trend_ma": 13, "donchian": 14, "tsmom": 9, "xs_momentum": 4, "rsi2":
            "ca_gold_miners": 6, "sector_rel": 15, "dual_momentum": 4, "vol_target": 12, "high52": 12,
            "intraday_orb": 20, "intraday_vwap": 20, "intraday_gap": 20, "intraday_imom": 20}
 MD = CFG = CM = BARS = None
+FULL = False
 
 
 class Enough(Exception):
@@ -49,8 +52,21 @@ def rule_key(params: dict, default: dict, space: dict) -> tuple:
 
 
 def run_family(name: str) -> list:
-    """The family's trials in the nightly run's order."""
+    """The family's trials in the nightly run's order, or its whole grid with --full."""
     log, k = TrialLog(), TONIGHT[name]
+    if FULL and name in INTRADAY_FAMILIES:
+        k = 10**6
+    elif FULL:
+        fam, st = FAMILIES[name], FeatureStore(MD)
+        default, universe = fam.defaults[0]
+        for v in itertools.product(*fam.space.values()):
+            p = {**default, **dict(zip(fam.space, v))}
+            if p.get("fast", 0) >= p.get("slow", 1):
+                continue
+            s = fam.make(p, list(universe))
+            sr, n, r = evaluate_in_sample(s, MD, st, CM, CFG["validation"]["search_end"], CFG["capital"]["starting_usd"])
+            log.add(Trial(log.total + 1, s, "optuna", sr, n, sr, r))
+        return log.trials
     if name in INTRADAY_FAMILIES:
         mk, defaults, space = INTRADAY_FAMILIES[name]
         return _optuna_intraday(name, mk, defaults[0], space, MD, CM, CFG, log, BARS, k)
@@ -72,7 +88,7 @@ def stats(r: pd.Series) -> dict:
     return {"sharpe": sharpe(r), "max_dd": max_drawdown(r), "cagr": cagr(r), "total": float((1 + r).prod() - 1)}
 
 
-def analyse(name: str, trials: list, default: dict, space: dict, windows: list, start: str, search_end: str) -> dict:
+def analyse(name: str, trials: list, default: dict, space: dict, windows: list, start: str) -> dict:
     ok = [t for t in trials if len(t.returns)]
     P = [t.strategy.params for t in ok]
     R = [t.returns for t in ok]
@@ -122,22 +138,29 @@ def work(name: str) -> dict:
     default, space = (INTRADAY_FAMILIES[name][1][0][0], INTRADAY_FAMILIES[name][2]) if intra else \
         (FAMILIES[name].defaults[0][0], FAMILIES[name].space)
     windows = make_windows(MD.dates, v["train_years"], v["test_months"], v["oos_start"])
-    out = analyse(name, run_family(name), default, space, windows, v["intraday_oos_start" if intra else "oos_start"],
-                  v["intraday_search_end" if intra else "search_end"])
+    trials = run_family(name)
+    start = v["intraday_oos_start" if intra else "oos_start"]
+    out = analyse(name, trials, default, space, windows, start)
+    if FULL and intra:  # the nightly's 20 sets are a seeded draw from this grid: analyse them without running them again
+        combos = [dict(zip(space, x)) for x in itertools.product(*space.values())]
+        pick = np.random.default_rng(CFG["generator"]["seed"]).choice(len(combos), min(TONIGHT[name], len(combos)), replace=False)
+        by = {tuple(t.strategy.params[k] for k in space): t for t in trials}
+        out["nightly"] = analyse(name, [by[tuple(combos[i].values())] for i in pick], default, space, windows, start)
     return {**out, "seconds": time.time() - t0}
 
 
 def main() -> None:
-    global MD, CFG, CM, BARS
+    global MD, CFG, CM, BARS, FULL
     ap = argparse.ArgumentParser()
     ap.add_argument("--md")
     ap.add_argument("--cache")
     ap.add_argument("--intraday", action="store_true")
+    ap.add_argument("--full", action="store_true", help="the whole parameter grid instead of the nightly's sample")
     ap.add_argument("--families")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    CFG = load_config()
+    CFG, FULL = load_config(), a.full
     if a.md:
         MD = pickle.load(open(a.md, "rb"))
     else:
