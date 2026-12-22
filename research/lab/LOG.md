@@ -13,7 +13,7 @@ stocks, time of day, who is trading, volatility and cross-asset pricing, or comb
 | Who is trading (`notes/info.md`) | 35 | trade-count residual, top 300: 0.52 / 2.2 | sign opposite to the theory |
 | Links between stocks, stat arb (`notes/network.md`) | 36 | residual reversal when liquidity is scarce, 0.32 / 0.7 | 2020 carries it |
 | Combining weak signals (`notes/learning.md`) | 33 | "hurdle reversal" long picks vs same-volatility basket, 1.14 / 2.2 | failed a pre-registered replication on 1,000 unseen stocks (0.35 / 0.5) |
-| Time of day (`notes/clock.md`) | see the notes | | |
+| Time of day (`notes/clock.md`) | 42 rows | index ETFs bounce after last-hour selling, 0.71 / 1.0 | failed a pre-registered retest on 8 unseen ETFs (t 1.57, needed 2) |
 
 **What we now know**
 1. The one gross effect that shows up everywhere is short-term reversal (gross Sharpe near 1 before costs). It breaks even at about 3 bps a side in

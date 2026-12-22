@@ -144,3 +144,9 @@ One run of the frozen rule: 5-day sum of last-hour returns below -1 sd, long at 
 **Pass, all three:** (a) pooled event-day return minus the same ETF's average day has t > 2, clustered by date; (b) the last hour beats the midday placebo
 in at least 6 of 8 ETFs; (c) net Sharpe > 0.5 with both halves positive. Reported next to it, not part of the rule: the sector ETFs' part that SPY's own
 signal doesn't explain, because DIA and VOO are nearly the same thing as SPY. Any fail closes I4 as a standalone strategy.
+
+### Result (one run, trials "I4-REPLICATION-eight-new-ETFs" and its placebo; an independent rewrite reproduced the original 0.71 first)
+**FAIL.** (a) 7.4 bps per held day over the ETF's average day, t 1.57 (needed > 2): fail. (b) The last hour beats midday in 6 of 8: pass. (c) Net Sharpe
+0.64, halves 0.47 / 0.82: pass. Alpha t 0.6. Beyond SPY's own signal the new ETFs add 0.1 bps a day (t 0.4): it is one market-wide bounce, not eight.
+The pattern repeats in sign and size but isn't significant, so I4 is closed as a standalone strategy. Do not vary the window or the threshold on
+2016-2023. It may only be used as an input to the leveraged-ETF flow test (LOG.md, open thread 1), where the flow is computed, not guessed.
