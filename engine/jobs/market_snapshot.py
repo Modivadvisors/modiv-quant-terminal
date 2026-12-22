@@ -15,7 +15,8 @@ from jobs.common import Ctx, finish, make_ctx
 
 
 def write_snapshot(ctx: Ctx, quotes: pd.DataFrame, meta: pd.DataFrame, now: pd.Timestamp,
-                   prev_close: dict[str, float] | None = None) -> int:
+                   prev_close: dict[str, float] | None = None, source: str | None = None) -> int:
+    """``source`` names the feed when the caller knows it; otherwise it is inferred from the symbol."""
     if quotes is None or quotes.empty:
         return 0
     rows = []
@@ -31,7 +32,7 @@ def write_snapshot(ctx: Ctx, quotes: pd.DataFrame, meta: pd.DataFrame, now: pd.T
         rows.append({"ts": now, "symbol": sym, "last": float(last),
                      "change_pct": (float(last) / float(pc) - 1) if pc and pd.notna(pc) and float(pc) > 0 else None,
                      "volume": float(q["volume"]) if "volume" in q and pd.notna(q["volume"]) else None,
-                     "source": "yfinance" if ca or sym.startswith("^") or "=" in sym else "alpaca:iex",
+                     "source": source or ("yfinance" if ca or sym.startswith("^") or "=" in sym else "alpaca:iex"),
                      "quote_ts": qts if qts is not None and pd.notna(qts) else None,
                      "delayed": bool(age is None or age > (lim_ca if ca else lim_us))})
     if rows:
@@ -57,7 +58,7 @@ def monitor_snapshot(ctx: Ctx) -> int:
         prev = {s: float(before[s].dropna().iloc[-1]) for s in before.columns if before[s].notna().any()}
     except Exception as exc:
         ctx.log.warn("snapshot", "previous closes unavailable", error=str(exc))
-    return write_snapshot(ctx, q, ctx.meta, ctx.now, prev_close=prev)
+    return write_snapshot(ctx, q, ctx.meta, ctx.now, prev_close=prev, source="yfinance")
 
 
 def main() -> int:
