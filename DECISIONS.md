@@ -487,3 +487,24 @@ Format: **D-NNN (date): decision.** Reason.
   down first, never making a pass mark easier. Kai hears from us once a night, plus at once if something breaks and trading is
   paused. `.claude/settings.json` lets sessions on this repo work without a prompt per command. Unchanged: no real money, no higher risk
   limits, no secrets in the open, the kill switch and the test calendar stay with Kai.
+- **D-059 (2026-12-22): a market-wide signal decides when to hold, never which symbols (generator bug, fixed).** Generated
+  strategies ranked names by their lead signal. When that signal is one number for the whole market (yield curve, VIX, oil,
+  calendar flags), every name tied and the first columns of our list won: `generated-c028ef39` only ever held XLK, XLF and XLE.
+  - *Size, measured:* each of the 584 stored generated strategies was rebuilt on real prices with the list reversed (stand-ins for
+    the three FRED series, which need a key; that doesn't matter for ties). The weights of 264 changed: 250 with a market-wide signal (241 rules, 9 rankings) and 14 with ordinary ties (such as 0/1 breakout flags or closes
+    exactly at the day's high). 8 held shadow seats, 21 were already retired, 235 never had a seat. None held capital. One more,
+    `generated-fa8290a4` (retired), uses a basket that no longer exists and can't be rebuilt.
+  - *Rule now:* names tied at the cut-off are all held and share the same total exposure in smaller slices, sized as the genome
+    says (`size_positions(share_ties=True)`, every generated strategy). A market-wide signal can't be a RANK key: it is no longer
+    generated, and a stored one is refused.
+  - *Passed over:* breaking ties by ticker name (repeatable, but still an arbitrary pick); rejecting every genome with fewer slots
+    than tied names (would throw out honest timing rules on large groups); forcing inverse-vol weights (the genome already
+    chooses its sizing).
+  - *Stored results:* the 8 shadow seats were retired the same day. The rules text of an affected rule changes, so it gets a new id
+    and genome hash: old rows stay as history under the old id, and the lab may test the new rule as a new, counted trial. If a
+    strategy seated under the old rule turns up later, the nightly run retires it and tests the new rule as one more trial. The
+    trial count only goes up; no gate changed.
+  - *Not changed, for Kai to decide:* the hand-written families still use "first columns win" on exact ties. That includes the live
+    `high52-66a79029` (D-055), where several stocks can sit exactly at their one-year high: the list order affected its holdings
+    on 41 of 2,256 days since 2018, last in September 2024. Also `high52-a93fa6f2` (shadow, 229 days) and, rarely, `ibs` and
+    `reversal_5d`.

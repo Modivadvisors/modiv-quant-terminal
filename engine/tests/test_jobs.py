@@ -651,6 +651,32 @@ def test_lab_run_records_trials_skips_seen_genomes_and_learns(panel):
     assert scores and all(0 < v["alpha"] and 0 < v["beta"] for v in scores.values())
 
 
+def test_shadow_whose_rules_changed_is_retired_and_tested_as_a_new_trial(panel):
+    """D-059: results earned under old rules keep no shadow seat; the retest raises the trial count. A strategy
+    holding capital is never moved by this."""
+    from jobs import research_run
+    from quant.backtest.costs import build_cost_model
+    from quant.generator.generator import Genome, genome_to_strategy
+    from quant.generator.pipeline import ResearchResult
+    from quant.strategies.registry import to_spec
+
+    db = MemoryDB()
+    ctx = make_ctx("research", "R", dry=True, now=pd.Timestamp("2026-12-12 15:13", tz="UTC"), db=db)
+    s = genome_to_strategy(Genome("rule", conds=[("vix", ">", 0.0)], universe="us_sectors", max_pos=3))
+    rank = {"kind": "genome", "genome": Genome("rank", rank_key="vix").__dict__}
+    seats = {"generated-old": ("shadow", to_spec(s)), "generated-rank": ("shadow", rank), s.id: ("shadow", to_spec(s)),
+             "generated-paid": ("live", to_spec(s))}
+    for sid, (st, spec) in seats.items():
+        db.upsert("strategies", {"strategy_id": sid, "family": "generated", "spec": spec}, "strategy_id")
+        db.upsert("strategy_status", {"strategy_id": sid, "status": st, "since": ctx.now, "reason": "x"}, "strategy_id")
+    res = ResearchResult([], [], 500, [], [])
+    out = research_run.existing_candidates(ctx, panel, build_cost_model(ctx.cfg, panel.meta), None, set(), res)
+    status = {r["strategy_id"]: r["status"] for r in db.select("strategy_status")}
+    assert status == {"generated-old": "retired", "generated-rank": "retired", s.id: "shadow", "generated-paid": "live"}
+    assert res.n_trials == 501 and [t.trial_no for t in res.trials] == [501]
+    assert sorted(c.trial_no or 0 for c in out) == [0, 0, 501] and {c.id for c in out} == {s.id}
+
+
 def test_email_report_sends_once_per_trading_day(monkeypatch):
     """D-041: the nightly email renders the report, sends it once, and skips weekends and missing secrets."""
     from jobs import email_report

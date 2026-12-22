@@ -28,7 +28,7 @@ from quant.backtest.costs import build_cost_model
 from quant.data.panel import build_daily_panel, estimate_spreads_bps
 from quant.generator import scoreboard
 from quant.generator.evaluate import Candidate, evaluate
-from quant.generator.generator import GEN_GROUPS, genome_hash, strategy_group
+from quant.generator.generator import GEN_GROUPS, RejectedGenome, Trial, genome_hash, strategy_group
 from quant.generator.pipeline import ResearchResult, run_research, run_strategy
 from quant.strategies.library import FAMILIES
 from quant.strategies.registry import from_spec, to_spec
@@ -131,8 +131,11 @@ def seen_genomes(ctx: Ctx) -> set[str]:
     return {r["genome_hash"] for r in rows if r.get("genome_hash")}
 
 
-def existing_candidates(ctx: Ctx, md, cm, bars15, have: set[str]) -> list[Candidate]:
-    """Re-test every strategy holding a seat (shadow, probation, live) that tonight's search didn't regenerate."""
+def existing_candidates(ctx: Ctx, md, cm, bars15, have: set[str], res: ResearchResult) -> list[Candidate]:
+    """Re-test every strategy holding a seat (shadow, probation, live) that tonight's search didn't regenerate.
+
+    A generated shadow whose rules changed in code since it was stored (its rebuilt id differs, D-059) loses the
+    seat it earned under the old rules. The new rules are tested as a new, counted trial and need their own seat."""
     out = []
     status = {r["strategy_id"]: r["status"] for r in ctx.db.select("strategy_status")}
     need = [k for k, v in status.items() if v in lifecycle.SEATED and k not in have]
@@ -142,14 +145,40 @@ def existing_candidates(ctx: Ctx, md, cm, bars15, have: set[str]) -> list[Candid
         if sid not in specs:
             continue
         try:
-            s = from_spec(specs[sid]["spec"], ctx.cfg)
+            shadow_gen = status[sid] == "shadow" and specs[sid]["family"] == "generated"
+            try:
+                s = from_spec(specs[sid]["spec"], ctx.cfg)
+            except RejectedGenome as exc:
+                if shadow_gen:
+                    retire_changed(ctx, sid, str(exc))
+                    continue
+                raise
+            changed = shadow_gen and s.id != sid
+            if changed and s.id in have:  # tonight's search tested the new rules already
+                retire_changed(ctx, sid, f"tested again as {s.id}")
+                continue
             net, stressed, trades, turn, gross = run_strategy(s, md, cm, cap, bars15)
+            trial_no = None
+            if changed:
+                end = ctx.cfg["validation"]["search_end"]
+                trial_no = res.n_trials = res.n_trials + 1
+                res.trials.append(Trial(trial_no, s, "genetic", sharpe(net.loc[:end]),
+                                        int((trades["entry"] <= pd.Timestamp(end)).sum()) if len(trades) else 0,
+                                        sharpe(net.loc[:end]), net, accepted=True))
+                retire_changed(ctx, sid, f"tested again as {s.id}")
             oos = ctx.cfg["validation"]["intraday_oos_start"] if getattr(s, "timeframe", "1d") == "15m" else None
-            out.append(Candidate(s, specs[sid].get("origin") or "existing", net, stressed, trades, turn, gross, None,
+            out.append(Candidate(s, specs[sid].get("origin") or "existing", net, stressed, trades, turn, gross, trial_no,
                                  s.family, oos_start=oos))
         except Exception as exc:
             ctx.log.warn("research", f"Could not re-test {sid}", error=str(exc))
     return out
+
+
+def retire_changed(ctx: Ctx, sid: str, why: str) -> None:
+    reason = f"its rules changed in code (D-059), so its results no longer describe it; {why}"
+    ctx.db.upsert("strategy_status", {"strategy_id": sid, "status": "retired", "since": ctx.now, "reason": reason,
+                                      "previous": "shadow"}, "strategy_id")
+    ctx.log.info("allocator", f"{sid}: shadow → retired. {reason}", strategy_id=sid)
 
 
 def build_states(ctx: Ctx, evals: dict[str, dict], cands: dict[str, Candidate]) -> dict[str, lifecycle.StrategyState]:
@@ -279,7 +308,7 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
                        seen_keys=seen, group_weights=group_w, optuna_alloc=optuna_alloc)
     status = {r["strategy_id"]: r["status"] for r in db.select("strategy_status")}
     have = {c.id for c in res.candidates}
-    extra = [] if lab else existing_candidates(ctx, md, cm, bars15, have)
+    extra = [] if lab else existing_candidates(ctx, md, cm, bars15, have, res)
     if extra:
         windows = make_windows(md.dates, cfg["validation"]["train_years"], cfg["validation"]["test_months"],
                                cfg["validation"]["oos_start"])
