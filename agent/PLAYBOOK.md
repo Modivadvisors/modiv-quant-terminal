@@ -38,7 +38,7 @@ subagent on the other tier with the Agent tool's `model` option.
 2. At the nightly meeting the PM pitches the best shadow strategies to the board (see below).
 3. With 3 of 5 votes, insert `board_decisions` (`kind = 'approve_strategy'`, `status = 'approved'`).
    The next trade run applies it if compliance passes: the strategy is still in shadow, a capital slot is
-   free (12 at most, `config.board`), and its backtest correlation with current holders is under the limit. It starts in
+   free (12 at most, `allocator.max_live`), and its backtest correlation with current holders is under the limit. It starts in
    **probation** (25% size for 20 sessions), then goes **live** at full size if its live results match
    the backtest.
 4. The risk officer can still cut any strategy on its statistical stop. The board can revoke one
@@ -172,11 +172,11 @@ account, to himself).
 ## 3b. Daily original research (9:17 pm ET, every day; at least 30 minutes of real work) (D-053)
 
 The research department looks for the firm's **own** edge. The rules are in `research/lab/README.md` and bind this
-session. The data and the keys stay in GitHub Actions; you write the ideas and read the results.
+session. The data and the keys stay in GitHub Actions (no Supabase connector needed); you write the ideas and read the results.
 
 1. **Catch up (5 min).** Read `research/lab/README.md`, `research/lab/LOG.md` (the running diary: open questions, dead
-   ends, next steps), the notes it points to, and the last trials:
-   `select at, who, name, result->>'sharpe' sharpe, result->>'alpha_t' alpha_t from research_trials order by id desc limit 40`.
+   ends, next steps), the notes it points to, and the last trials (`gh workflow run originals.yml -f mode=show`, then
+   its log).
    Never repeat a dead end without a new reason.
 2. **Pick one question.** Continue the best open thread, or start a new one from a mechanism: who must trade, who is
    slow, who is paid to carry a risk. At least once a week read a new paper or a new field (search the web; arxiv.org is
@@ -196,8 +196,8 @@ session. The data and the keys stay in GitHub Actions; you write the ideas and r
    then seat it in shadow and pitch it at the next nightly meeting with the evidence *and the case against it*. If the
    build doesn't fit in tonight's session, write the plan in `LOG.md` and do it tomorrow first.
 7. **Write the diary.** Add tonight's entry at the top of `research/lab/LOG.md`: the question, what was tried (with trial
-   counts), what was learned, dead ends, and the exact next step. Commit and push. Insert one line in `events_log`
-   (level INFO, category research, message "original research: …") for the nightly email.
+   counts), what was learned, dead ends, and the exact next step. Commit and push. Leave one line for the nightly
+   email: `gh workflow run originals.yml -f mode=note -f target="original research: …"`.
 
 A night with no edge is normal and is reported as such. Never loosen a gate, hide a trial, look at 2024+ data outside
 the exam, or call a backtest an edge. Without GitHub access, do steps 1–3 and 7 as far as possible and say what is missing.

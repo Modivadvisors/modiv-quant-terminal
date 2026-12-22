@@ -2,6 +2,8 @@
 
     python research/lab/ledger.py pull   # before testing: earlier trials count too
     python research/lab/ledger.py push   # after testing
+    python research/lab/ledger.py show   # the latest trials and every exam
+    python research/lab/ledger.py note "original research: ..."   # one line for the nightly report
 """
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ import json
 import math
 import os
 import sys
+from datetime import UTC, datetime
 
 import requests
 from lab import TRIALS
@@ -77,5 +80,32 @@ def pull() -> int:
     return off
 
 
+def show(n: int = 60) -> None:
+    def f(x, spec=".2f"):
+        return format(x, spec) if isinstance(x, int | float) else "-"
+
+    for r in reversed(_rest("GET", f"research_trials?select=id,at,who,name,result&order=id.desc&limit={n}")):
+        v = r["result"]
+        print(f"#{r['id']} {r['at'][:10]} {r['who']}/{r['name']}: Sharpe {f(v.get('sharpe'))}, 2x cost {f(v.get('sharpe_2x_cost'))}, "
+              f"alpha t {f(v.get('alpha_t'))}, halves {v.get('sharpe_halves')}")
+    for e in _rest("GET", "research_exams?select=name,at,result&order=at"):
+        v = e["result"]
+        print(f"EXAM {e['at'][:10]} {e['name']}: Sharpe {f(v.get('sharpe'))}, 2x cost {f(v.get('sharpe_2x_cost'))}, "
+              f"max drawdown {f(v.get('max_dd'), '.1%')}, DSR {f(v.get('dsr_exam'))}")
+
+
+def note(msg: str) -> None:
+    if not msg.startswith("original research:"):
+        raise SystemExit("the note starts with 'original research:'")
+    _rest("POST", "events_log", headers={"Prefer": "return=minimal"},
+          json={"ts": datetime.now(UTC).isoformat(), "level": "INFO", "category": "research", "message": msg[:1000]})
+
+
 if __name__ == "__main__":
-    print(sys.argv[1], {"push": push, "pull": pull}[sys.argv[1]](), "trials")
+    cmd = sys.argv[1]
+    if cmd == "show":
+        show()
+    elif cmd == "note":
+        note(os.environ.get("LAB_NOTE") or sys.argv[2])
+    else:
+        print(cmd, {"push": push, "pull": pull}[cmd](), "trials")

@@ -2,6 +2,8 @@
 #   mode=test : script under research/lab/work/ or notes; development data only, no market-data keys
 #   mode=check: look-ahead audit of finalists/<name>.py
 #   mode=exam : the single sealed 2024+ sitting of finalists/<name>.py (the database allows one per name)
+#   mode=show : print the latest trials and every exam result
+#   mode=note : target = "original research: ..." → one line in events_log for the nightly report
 #   mode=data : download and rebuild the panels (also every Saturday)
 # It never trades, never touches capital, and prints results to the log for the daily research session.
 name: originals
@@ -10,11 +12,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "test, check, exam or data"
+        description: "test, check, exam, show, note or data"
         required: true
         default: "test"
         type: choice
-        options: [test, check, exam, data]
+        options: [test, check, exam, show, note, data]
       target:
         description: "test: script path, e.g. research/lab/work/daily/x.py · check/exam: finalist name"
         required: false
@@ -45,7 +47,8 @@ jobs:
           case "$MODE" in
             test) [[ "$TARGET" =~ ^research/lab/work/[A-Za-z0-9_/-]+\.py$ ]] ;;
             check|exam) [[ "$TARGET" =~ ^[A-Za-z0-9_-]+$ ]] ;;
-            data) true ;;
+            note) [[ "$TARGET" == "original research:"* ]] ;;
+            show|data) true ;;
           esac
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -65,7 +68,7 @@ jobs:
           engine/.venv/bin/pip install --quiet --upgrade pip
           engine/.venv/bin/pip install --quiet -e engine -r research/lab/requirements.txt
       - name: Development data
-        if: env.MODE != 'data'
+        if: env.MODE == 'test' || env.MODE == 'check' || env.MODE == 'exam'
         uses: actions/cache/restore@v4
         with:
           path: engine/.cache/research/panel/dev
@@ -80,8 +83,14 @@ jobs:
           key: lab-exam-${{ github.run_id }}
           restore-keys: lab-exam-
           fail-on-cache-miss: true
+      - name: Ledger
+        if: env.MODE == 'show' || env.MODE == 'note'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: cd research/lab && LAB_NOTE="$TARGET" ../../engine/.venv/bin/python ledger.py "$MODE"
       - name: Earlier trials
-        if: env.MODE != 'data'
+        if: env.MODE == 'test' || env.MODE == 'check' || env.MODE == 'exam'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
