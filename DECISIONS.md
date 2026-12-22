@@ -533,3 +533,22 @@ Format: **D-NNN (date): decision.** Reason.
     parameter sets had the same training Sharpe for early 2020 and the first one tried won (20.2% or 28.9%, depending on the order).
     That bug is still open.
   - *Not changed:* `ibs` and `reversal_5d` still use "first columns win"; ties there are rare.
+- **D-062 (2026-12-22): exact training ties in the walk-forward (PROPOSED: the rule is built and off, waiting for Kai).** When parameter
+  sets tie exactly on training Sharpe, the first one Optuna tried wins, so trial order decides the record. The `optuna` pick and PBO have
+  the same fault.
+  - *Size, all 22 searched families:* 39 of 380 windows tie (4 families); in 2 the tied sets then returned something different
+    (`high52` early 2020, `pairs` early 2024). Only `high52` moves visibly: Sharpe 0.83 with a 21.3% worst drop, or 0.78 with 29.1%, depending on
+    the order. Its current window is tied too (0.85 or 0.90 at 15 stocks), so trial order picked the live rule. Numbers:
+    `research/lab/notes/ties.md`.
+  - *Rule, written down before the first run:* `validation.walk_forward_tie_rule: nearest_default` keeps the set with the fewest changes from
+    the family's textbook set, then the lowest values. A tie means the data give no reason to leave the textbook. Passed over: averaging the
+    tied sets (the record of a mix nobody trades, and the book still needs one set).
+  - *What yes would change:* the nightly `high52` walk-forward candidate becomes 15 stocks at 0.90, a new id (`high52-99ce644d`) that has to
+    earn its own seat. `high52-66a79029` keeps its id, seat and rules, but is then re-tested on its own, so its stored worst drop goes from
+    21.3% to 28.6%. The setting stays `trial_order` until Kai decides.
+  - *That second change comes anyway in January 2027:* the id includes the last four windows, so the window opening on Jan 1 gives the
+    nightly candidate a new id (`high52-014366f3` if the parameters stay). The live rule's parameters never roll forward, although its
+    hypothesis says they are re-chosen every 6 months.
+  - *Display:* a walk-forward backtest now stores the current parameters' own Sharpe, worst drop and CAGR, the tie counts, and whether the
+    record is stitched or fixed. STRAT shows them under the stitched numbers. No gate reads them.
+  - *Trials:* 901, counted as 19,768 to 20,668. No gate, seat, status or id changed.
