@@ -133,6 +133,8 @@ validation:
   bootstrap_block: 5            # stationary block bootstrap mean block length (days)
   rebalance_min_turnover: 0.02  # a day moving ≥ 2% of the book counts as a trading decision (D-039), so
                                 # always-invested strategies (vol targeting, risk parity) aren't scored as 0 trades
+  walk_forward_tie_rule: trial_order  # exact training ties: trial_order = first set Optuna tried (as always);
+                                # nearest_default = fewest changes from the textbook set, then lowest values. Kai's yes needed (D-062)
   promotion:
     min_oos_sharpe: 1.0
     min_dsr: 0.95
