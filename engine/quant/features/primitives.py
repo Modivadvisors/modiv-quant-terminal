@@ -41,7 +41,7 @@ class Primitive:
 
     @property
     def market_wide(self) -> bool:
-        """The same value for every symbol: it can say when to hold, never which symbols (D-059)."""
+        """The same value for every symbol: it can say when to hold, never which symbols (D-060)."""
         return self.name in MARKET_WIDE
 
 

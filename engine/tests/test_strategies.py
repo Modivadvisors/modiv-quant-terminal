@@ -257,7 +257,7 @@ def _threshold_genome(p, **kw) -> Genome:
 
 
 def test_universe_order_never_changes_a_generated_strategys_weights(rmd):
-    """D-059: every primitive as the lead signal (rule and rank), plus random genomes, on a shuffled universe."""
+    """D-060: every primitive as the lead signal (rule and rank), plus random genomes, on a shuffled universe."""
     genomes = [_threshold_genome(p, universe=u, sizing=s) for p in REGISTRY
                for u, s in (("us_sectors", "equal"), ("us_stock", "invvol"))]
     genomes += [Genome("rank", rank_key=p.key, max_pos=3, universe="us_sectors") for p in REGISTRY if not p.market_wide]

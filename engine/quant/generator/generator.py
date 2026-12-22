@@ -11,7 +11,7 @@ Grammar
     FILTER   := none | not RISK-OFF | benchmark above its 200-day average
 
 A market-wide primitive (VIX, yield curve, calendar: one value for all symbols) decides when to hold, never
-which symbols (D-059): it can't be a RANK key, and when more names qualify than there are slots, names with
+which symbols (D-060): it can't be a RANK key, and when more names qualify than there are slots, names with
 the same score are all held in smaller slices instead of the first ones in the list.
 
 Fitness (search) uses **only data up to ``validation.search_end``** (2017-12-31). The
@@ -117,7 +117,7 @@ def genome_group(g: Genome | dict) -> str:
 def shares_ties(g: Genome | dict) -> bool:
     """True when equal scores are the rule, not a coincidence (a market-wide or 0/1 lead signal), and more names
     can qualify than there are slots. The rules text then says so, which gives the strategy a new id and the
-    genome a new hash: results from before D-059 describe other rules, so it may be tested again (a new trial)."""
+    genome a new hash: results from before D-060 describe other rules, so it may be tested again (a new trial)."""
     d = g if isinstance(g, dict) else g.__dict__
     if d["kind"] != "rule" or not d["conds"]:
         return False
@@ -288,7 +288,7 @@ class RejectedGenome(ValueError):
 
 def genome_to_strategy(g: Genome, origin: str = "genetic", parent_id: str | None = None) -> Strategy:
     if g.kind == "rank" and by_key(g.rank_key).market_wide:
-        raise RejectedGenome(f"{g.rank_key} is the same for every symbol, so it can't rank them (D-059)")
+        raise RejectedGenome(f"{g.rank_key} is the same for every symbol, so it can't rank them (D-060)")
     rules, hyp = describe_genome(g)
 
     def fn(md: MarketData, st: FeatureStore, s: Strategy) -> pd.DataFrame:

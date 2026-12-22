@@ -165,7 +165,7 @@ def size_positions(held: pd.DataFrame, md: MarketData, sizing: str = "equal", ma
     (higher = better). Each slot is 1/max_positions of the book, so few signals ⇒ partly in cash.
 
     Names tied at the cut-off: by default the first columns win. ``share_ties`` (every generated strategy,
-    D-059) keeps all of them and splits the same exposure over more names, so column order never matters."""
+    D-060) keeps all of them and splits the same exposure over more names, so column order never matters."""
     h = held.astype(float)
     slots: float | pd.Series = max_positions
     if score is not None:

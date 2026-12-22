@@ -652,7 +652,7 @@ def test_lab_run_records_trials_skips_seen_genomes_and_learns(panel):
 
 
 def test_shadow_whose_rules_changed_is_retired_and_tested_as_a_new_trial(panel):
-    """D-059: results earned under old rules keep no shadow seat; the retest raises the trial count. A strategy
+    """D-060: results earned under old rules keep no shadow seat; the retest raises the trial count. A strategy
     holding capital is never moved by this."""
     from jobs import research_run
     from quant.backtest.costs import build_cost_model

@@ -487,7 +487,7 @@ Format: **D-NNN (date): decision.** Reason.
   down first, never making a pass mark easier. Kai hears from us once a night, plus at once if something breaks and trading is
   paused. `.claude/settings.json` lets sessions on this repo work without a prompt per command. Unchanged: no real money, no higher risk
   limits, no secrets in the open, the kill switch and the test calendar stay with Kai.
-- **D-059 (2026-12-22): a market-wide signal decides when to hold, never which symbols (generator bug, fixed).** Generated
+- **D-060 (2026-12-22): a market-wide signal decides when to hold, never which symbols (generator bug, fixed).** Generated
   strategies ranked names by their lead signal. When that signal is one number for the whole market (yield curve, VIX, oil,
   calendar flags), every name tied and the first columns of our list won: `generated-c028ef39` only ever held XLK, XLF and XLE.
   - *Size, measured:* each of the 584 stored generated strategies was rebuilt on real prices with the list reversed (stand-ins for
