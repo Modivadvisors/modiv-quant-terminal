@@ -69,17 +69,28 @@ def tldr(hypothesis: str | None) -> tuple[str, str]:
     return what.strip(), first
 
 
-def strategy_pnl(db, cfg, sid: str, today) -> dict:
-    """Cumulative P&L (USD) of a strategy's virtual book, today's change, and the capital it trades on."""
+def strategy_pnl(db, cfg, sid: str, today, capital_since=None) -> dict:
+    """Cumulative P&L (USD) of a strategy's virtual book, today's change, and the capital it trades on.
+    ``capital_since`` (when a capital holder's current stage began) starts the count at its first mark with
+    capital, so simulated shadow P&L never shows up as real (D-063); ``had_shadow`` says marks were left out."""
     df = _curve(db, cfg, f"strategy:{sid}")
     if df.empty:
-        return {"pnl": None, "day": None, "alloc": None, "sessions": 0}
+        return {"pnl": None, "day": None, "alloc": None, "sessions": 0, "had_shadow": False}
+    had_shadow = False
+    if capital_since and "alloc_usd" in df:
+        # marks without capital before this stage are shadow marks; a later zero is only a halt, still real
+        alloc0 = ~(pd.to_numeric(df["alloc_usd"], errors="coerce").fillna(0.0) > 0)
+        sim = (alloc0 & (df["ts"] <= pd.to_datetime(capital_since, utc=True))).to_numpy().nonzero()[0]
+        if len(sim) and sim[-1] + 1 < len(df):
+            df = df.iloc[sim[-1] + 1:].copy()
+            df["equity_usd"] = pd.to_numeric(df["equity_usd"]) - float(df["equity_usd"].iloc[0])
+            had_shadow = True
     pnl = float(df["equity_usd"].iloc[-1])
     prev = df[df["d"] < today]
     day = pnl - (float(prev["equity_usd"].iloc[-1]) if len(prev) else 0.0) if df["d"].iloc[-1] == today else 0.0
     alloc = pd.to_numeric(df.get("alloc_usd"), errors="coerce").iloc[-1] if "alloc_usd" in df else None
     return {"pnl": pnl, "day": day, "alloc": None if alloc is None or pd.isna(alloc) else float(alloc),
-            "sessions": int(df["d"].nunique())}
+            "sessions": int(df["d"].nunique()), "had_shadow": had_shadow}
 
 
 # --- sections ---------------------------------------------------------------------------------------
@@ -155,13 +166,13 @@ def _strategies(db, cfg, today, status, strat, m) -> tuple[list[str], list[dict]
     rows = []
     for s in seated:
         sid, info = s["strategy_id"], strat.get(s["strategy_id"], {})
-        p = strategy_pnl(db, cfg, sid, today)
+        p = strategy_pnl(db, cfg, sid, today, capital_since=s.get("since") if s["status"] != "shadow" else None)
         met = info.get("metrics") or {}
         stage = {"live": "LIVE", "probation": f"PROBATION ({pcap:.0%} weight)", "shadow": "SHADOW ($0, simulated)"}[s["status"]]
         base = p["alloc"] if s["status"] != "shadow" and p["alloc"] else notional
         rows.append({"sid": sid, "name": info.get("name", sid), "status": s["status"], "stage": stage,
                      "since": str(s.get("since", ""))[:10], "pnl": p["pnl"], "day": None if m.get("mark_date") else p["day"], "base": base,
-                     "sessions": p["sessions"], "bt_sharpe": met.get("oos_sharpe"), "bt_dd": met.get("oos_max_dd"),
+                     "sessions": p["sessions"], "had_shadow": p["had_shadow"], "bt_sharpe": met.get("oos_sharpe"), "bt_dd": met.get("oos_max_dd"),
                      "hypothesis": info.get("hypothesis")})
     out = [f"## Strategies ({len(rows)} seated)",
            "Capital holders trade real (paper) money. Shadow strategies trade $0 books on live prices; their P&L is "
@@ -175,6 +186,9 @@ def _strategies(db, cfg, today, status, strat, m) -> tuple[list[str], list[dict]
                  ("n/a" if r["bt_dd"] is None else f"{float(r['bt_dd']):.1%}")
             out.append(f"| {r['name']} | {r['stage']} | {today_s} | {since_s} | {bt} |")
         out.append("")
+        if new := [r["name"] for r in rows if r["had_shadow"]]:
+            out += [f"P&L of {', '.join(new)} counts from the moment it got capital; its earlier simulated results are "
+                    "left out.", ""]
         out.append("**What each one does (TL;DR)**")
         for r in rows:
             what, why = tldr(r["hypothesis"])

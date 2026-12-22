@@ -553,3 +553,8 @@ Format: **D-NNN (date): decision.** Reason.
   - *Display:* a walk-forward backtest now stores the current parameters' own Sharpe, worst drop and CAGR, the tie counts, and whether the
     record is stitched or fixed. STRAT shows them under the stitched numbers. No gate reads them.
   - *Trials:* 901, counted as 19,768 to 20,668. No gate, seat or status changed, and no existing id.
+- **D-063 (2026-12-22): a capital holder's P&L in the daily report starts when it gets capital (report bug, fixed).** `high52-66a79029`
+  took the live seat at 15:53 ET on Dec 22 without a trade, yet the report showed its simulated shadow day, +$235, as LIVE while the
+  book made +$20. The report now counts from the strategy's first mark with capital and says so. Display only: the ledger, the risk
+  officer and the stored report of Dec 22 are unchanged. *Open:* `stage_returns` still counts the whole changeover day, so that
+  simulated +0.78% is the first day of the live record the risk officer sees.
