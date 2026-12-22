@@ -38,3 +38,11 @@ Half-spread in bps a side, mean by New York time, and the proposal by the rule i
 - **Stock spreads fall to about a third of their 09:45 level by midday to the close** (15:55: 24-34%). That is a fact about execution, not a result: a signal traded later in the day also earns
   a different return, and the overnight part may be gone. It needs its own pre-registered test, and the mix itself stays closed to re-runs (section 3).
 - Status: **proposed, waiting for Kai.** Nothing in the lab or the engine has changed.
+
+## 5. Kai said yes to the measured costs (22 Dec 2026). Follow-up sample for the engine, written before fetching
+The engine trades 127 symbols and charges max(5 bps, half an estimated high-low spread). That estimate is noise for liquid names (NVDA 121 bps, SMH 150, GLD 43, SPY 1), so a floor
+change alone would not bring measured costs into its tests. Not yet measured: its other ETFs and its Canadian companies listed in New York.
+- Sample: every such symbol, 16 random full sessions each in 2018-2023 (seed 20261223), 09:45 New York only. Same quotes, same filters, same rule: upper 95% bound of the group mean + 1 bp,
+  rounded up to half a bp. Two groups: "other ETFs" and "Canadian listings". A symbol whose own mean is over twice its group's proposal gets its own mean + 1 bp, rounded up.
+- Then in the engine: measured numbers for US stocks (6.5), the eleven ETFs (2) and these two groups; the old rule stays for anything unmeasured. The 2x stress test and impact stay.
+- In the lab: 6.5 / 9.5 / 13.5 / 21.5 by rank, 2 for the eleven ETFs; other ETFs take the "other ETFs" number if that is dearer than the old one for their rank, else the old one.
