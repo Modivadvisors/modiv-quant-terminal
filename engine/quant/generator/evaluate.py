@@ -41,6 +41,7 @@ class Candidate:
     family_key: str = ""
     wf_choices: pd.DataFrame | None = None
     oos_start: str | None = None  # overrides validation.oos_start (intraday: its own later OOS start)
+    fixed_returns: pd.Series | None = None  # walk-forward only: the current window's parameters run alone, full history
     result: dict = field(default_factory=dict)
 
     @property
@@ -142,9 +143,25 @@ def evaluate(cands: list[Candidate], trial_oos_sharpes: list[float], family_retu
             "covers_2020": "2020" in years, "covers_2022": "2022" in years,
             "mean_ci_lo": ci.get("lo"), "mean_ci_hi": ci.get("hi"),
             "segments": segs.to_dict("records") if len(segs) else [],
-            "oos_start": start, "passed": not reasons, "reasons": reasons,
+            "oos_start": start, "passed": not reasons, "reasons": reasons, **_record_info(c, start),
         }
     return cands
+
+
+def _record_info(c: Candidate, start: str) -> dict:
+    """What kind of record the numbers describe (D-062). A walk-forward record is stitched from the parameters chosen
+    each 6 months, but the book trades only the current ones, so their own record goes beside it. For display only: no
+    test reads it, because those parameters were chosen with hindsight over most of that history."""
+    if c.wf_choices is None:
+        return {"record": "fixed"}
+    ch = c.wf_choices[c.wf_choices["test_start"] >= pd.Timestamp(start)]
+    out = {"record": "stitched", "wf_windows": len(ch), "wf_tied": int((ch["n_tied"] > 1).sum()),
+           "wf_tied_differ": int(ch["ties_differ"].sum())}
+    f = oos(c.fixed_returns, start)
+    if len(f):
+        m = summary(f)
+        out |= {"fixed_sharpe": m["sharpe"], "fixed_max_dd": m["max_dd"], "fixed_cagr": m["cagr"]}
+    return out
 
 
 def select_live(cands: list[Candidate], cfg: dict, baseline: Candidate | None = None) -> tuple[list[Candidate], list[str]]:

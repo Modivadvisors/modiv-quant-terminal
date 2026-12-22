@@ -31,7 +31,7 @@ from quant.strategies.intraday import INTRADAY_FAMILIES, IntradayStrategy, base_
 from quant.strategies.library import FAMILIES, base_strategies
 from quant.strategies.ml_ranker import ML_DEFAULTS, make_ml_ranker
 from quant.validation.metrics import sharpe
-from quant.validation.walkforward import make_windows, walk_forward_select
+from quant.validation.walkforward import make_windows, tie_key, walk_forward_select
 
 
 @dataclass
@@ -116,13 +116,15 @@ def run_research(md: MarketData, cfg: dict, cm: CostModel, bars15: pd.DataFrame 
         params0, universe = fam.defaults[0]
         n_opt = (optuna_alloc or {}).get(name, optuna_trials)
         trials = optuna_family(fam, universe, md, cm, cfg, log, store, n_trials=n_opt, defaults=params0)
-        _family_candidates(name, trials, md, cm, capital, cands, family_returns, windows, bars15, store, vcfg)
+        _family_candidates(name, trials, md, cm, capital, cands, family_returns, windows, bars15, store, vcfg,
+                           params0, fam.space)
     for name, (mk, defaults, space) in ({} if lab else INTRADAY_FAMILIES).items():
         if bars15 is None or bars15.empty:
             break
         trials = _optuna_intraday(name, mk, defaults[0], space, md, cm, cfg, log, bars15,
                                   (optuna_alloc or {}).get(name, optuna_trials))
-        _family_candidates(name, trials, md, cm, capital, cands, family_returns, windows, bars15, store, vcfg)
+        _family_candidates(name, trials, md, cm, capital, cands, family_returns, windows, bars15, store, vcfg,
+                           defaults[0][0], space)
     timings["optuna"] = time.time() - t
     say(f"optuna + walk-forward: {log.total - prior_trials} trials so far ({timings['optuna']:.0f}s)")
 
@@ -170,10 +172,16 @@ def _oos_start(s, v: dict) -> str:
 
 
 def _family_candidates(name: str, trials: list[Trial], md, cm, capital, cands, family_returns, windows, bars15, store,
-                       v: dict):
+                       v: dict, default: dict, space: dict):
     ok = [x for x in trials if len(x.returns)]
     if not ok:
         return
+    # every pick below keeps the first of equals, so this order is the tie rule (D-062)
+    rule = v["walk_forward_tie_rule"]
+    if rule == "nearest_default":
+        ok.sort(key=lambda x: tie_key(x.strategy.params, default, space))
+    elif rule != "trial_order":
+        raise ValueError(f"validation.walk_forward_tie_rule: unknown rule {rule!r}")
     family_returns[name] = pd.DataFrame({f"t{x.trial_no}": x.returns for x in ok})
     best = max(ok, key=lambda x: x.is_sharpe if np.isfinite(x.is_sharpe) else -np.inf)
     net, stressed, trades, turn, gross = run_strategy(best.strategy, md, cm, capital, bars15, store)
@@ -202,7 +210,7 @@ def _family_candidates(name: str, trials: list[Trial], md, cm, capital, cands, f
     base_s = best.strategy
     wf = _clone_as_walkforward(base_s, name, choices, by_key)
     cands.append(Candidate(wf, "walkforward", oos_r, stressed_oos, wf_trades, None, None, None, name, choices,
-                           oos_start=_oos_start(wf, v)))
+                           oos_start=_oos_start(wf, v), fixed_returns=by_key[choices.iloc[-1]["chosen"]].returns))
 
 
 def _clone_as_walkforward(s, family: str, choices: pd.DataFrame, by_key: dict):

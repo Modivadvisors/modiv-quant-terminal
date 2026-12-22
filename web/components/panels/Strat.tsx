@@ -17,6 +17,7 @@ function Detail({ id, go }: { id: string; go: (s: Screen) => void }) {
   const alloc0 = d.live.curve.find((p: any) => p.alloc)?.alloc;
   const liveLine = alloc0 ? d.live.curve.map((p: any) => ({ t: p.t, v: btLast * (1 + p.v / alloc0) })) : [];
   const m = s.metrics || {};
+  const bm = b.metrics || {};
   return (
     <div className="grid-main">
       <Panel title={`${s.name || s.strategy_id}`} right={<span className={stCls(d.status?.status)}>{String(d.status?.status || "candidate").toUpperCase()}</span>} style={{ gridColumn: "span 5" }}>
@@ -59,6 +60,21 @@ function Detail({ id, go }: { id: string; go: (s: Screen) => void }) {
           <Kv k="PASSED" v={b.passed ? "YES" : "NO"} className={b.passed ? "up" : "dn"} />
           <Kv k="TRIAL #" v={n(b.trial_no, 0)} />
         </div>
+        {bm.record === "stitched" && (
+          <div className="pt-1 mt-1 border-t border-[#2a2a2a]">
+            <div className="lbl">SAME DATES, TODAY&apos;S PARAMETERS ALONE (WHAT THE BOOK TRADES)</div>
+            <div className="grid grid-cols-2 gap-x-4">
+              <Kv k="SHARPE" v={n(bm.fixed_sharpe, 2)} />
+              <Kv k="MAX DD" v={pct(bm.fixed_max_dd, 1)} />
+              <Kv k="CAGR" v={pct(bm.fixed_cagr, 1)} />
+              <Kv k="TIED WINDOWS (DECIDED BY A TIE)" v={`${n(bm.wf_tied, 0)} OF ${n(bm.wf_windows, 0)} (${n(bm.wf_tied_differ, 0)})`} />
+            </div>
+            <div className="mut">THE NUMBERS ABOVE THE LINE ARE STITCHED: PARAMETERS RE-CHOSEN EVERY 6 MONTHS, EACH SCORED ONLY ON THE NEXT 6. THE GATES USE THOSE. TODAY&apos;S PARAMETERS WERE PICKED WITH MOST OF THIS HISTORY IN VIEW, SO THEIR SHARPE FLATTERS; READ THEIR MAX DD AS A LOSS THE RULE HAS ALREADY HAD.</div>
+          </div>
+        )}
+        {bm.record === "fixed" && s.params?._wf && (
+          <div className="amb pt-1">THIS TEST RAN TODAY&apos;S PARAMETERS ALONE, NOT THE STITCHED WALK-FORWARD PATH, SO IT CAN DIFFER FROM EARLIER RECORDS.</div>
+        )}
         {b.rejection_reason && <div className="dn pt-1">REJECTED: {b.rejection_reason}</div>}
       </Panel>
       <Panel title="LIVE" style={{ gridColumn: "span 6" }}>
