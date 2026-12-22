@@ -30,13 +30,13 @@ def etf_mask(a: pd.DataFrame) -> pd.Series:
     return word | a["exchange"].isin(["ARCA", "BATS"])
 
 
-def duplicates(V: pd.DataFrame, C: pd.DataFrame, status: pd.Series) -> list[str]:
+def duplicates(V: pd.DataFrame, status: pd.Series) -> list[str]:
     """Old and new tickers of one company carry the same history (FB and META). Keep the active one."""
     v = V.to_numpy(dtype="float64")
     drop: set[str] = set()
     seen: dict[tuple, list[int]] = {}
-    for t in range(60, len(V), 40):  # equal volume and price on a probe day is a match worth checking
-        row = pd.Series(range(len(V.columns))).groupby([v[t], C.to_numpy()[t]]).agg(list)
+    for t in range(60, len(V), 40):  # equal volume on a probe day is a match worth checking
+        row = pd.Series(range(len(V.columns))).groupby(v[t]).agg(list)
         for ix in row[row.str.len() > 1]:
             seen.setdefault(tuple(ix), ix)
     for ix in seen.values():
@@ -64,7 +64,7 @@ def main() -> None:
     spy = P["close"]["SPY"].notna()
     P = {f: x[spy] for f, x in P.items()}
     status = pd.read_parquet(ROOT / "assets.parquet").drop_duplicates("symbol").set_index("symbol")["status"]
-    twins = duplicates(P["volume"], P["close"], status)
+    twins = duplicates(P["volume"], status)
     print("duplicate tickers removed", len(twins), twins)
     P = {f: x.drop(columns=twins) for f, x in P.items()}
     C = P["close"]
@@ -91,7 +91,9 @@ def main() -> None:
     stock = ~meta["etf"].astype(bool)
     dev_rank = P["rank"].loc[:DEV_END]
     top = dev_rank.columns[(dev_rank <= 200).sum() >= 60]
-    (ROOT / "liquid_intraday.txt").write_text("\n".join(top))
+    names = ROOT / "liquid_intraday.txt"
+    if not names.exists():  # the downloaded chunks are numbered by this list, so it is written once
+        names.write_text("\n".join(top))
     print("stocks", int(stock.sum()), "etfs", int((~stock).sum()), "intraday names", len(top))
     r = C[syms].pct_change(fill_method=None).where(member[syms])
     print("members/day", member.sum(axis=1).iloc[200::400].tolist(), "|r|>50%:", int((r.abs() > 0.5).sum().sum()),
