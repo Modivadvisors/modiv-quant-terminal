@@ -30,25 +30,33 @@ def etf_mask(a: pd.DataFrame) -> pd.Series:
     return word | a["exchange"].isin(["ARCA", "BATS"])
 
 
-def duplicates(V: pd.DataFrame, status: pd.Series) -> list[str]:
-    """Old and new tickers of one company carry the same history (FB and META). Keep the active one."""
+def twins(V: pd.DataFrame, status: pd.Series) -> dict[str, pd.Series]:
+    """Old and new tickers of one company carry the same history (FB and META). Returns, for the ticker to blank,
+    the days to blank. Day by day, because the old ticker can later belong to another company (FB is now an ETF)."""
     v = V.to_numpy(dtype="float64")
-    drop: set[str] = set()
-    seen: dict[tuple, list[int]] = {}
+    pairs = set()
     for t in range(60, len(V), 40):  # equal volume on a probe day is a match worth checking
-        row = pd.Series(range(len(V.columns))).groupby(v[t]).agg(list)
-        for ix in row[row.str.len() > 1]:
-            seen.setdefault(tuple(ix), ix)
-    for ix in seen.values():
-        for a in ix:
-            for b in ix:
-                if a < b and not {V.columns[a], V.columns[b]} & drop:
-                    both = ~np.isnan(v[:, a]) & ~np.isnan(v[:, b])
-                    if both.sum() > 40 and (v[both, a] == v[both, b]).mean() > 0.95:
-                        old = min((V.columns[a], V.columns[b]),
-                                  key=lambda s: (status.get(s) == "active", V[s].notna().sum()))
-                        drop.add(old)
-    return sorted(drop)
+        groups = pd.Series(range(V.shape[1])).groupby(v[t]).agg(list)
+        for ix in groups[groups.str.len() > 1]:
+            pairs |= {(a, b) for a in ix for b in ix if a < b}
+    out: dict[str, pd.Series] = {}
+    for a, b in sorted(pairs):
+        same = v[:, a] == v[:, b]
+        if same.sum() <= 40:
+            continue
+        hit = np.flatnonzero(same)
+        end, span = hit[-1], slice(hit[0], hit[-1] + 1)
+        both = np.isfinite(v[span, a]) & np.isfinite(v[span, b])
+        if same.sum() < 0.9 * both.sum() or np.median(v[same, a]) < 5000:  # chance matches between thinly traded names
+            continue
+        after = slice(end + 1, end + 6)  # the ticker that carries on is the one to keep
+
+        def score(i: int, after: slice = after) -> tuple:
+            return (np.isfinite(v[after, i]).sum(), status.get(V.columns[i]) == "active", np.isfinite(v[:, i]).sum())
+
+        old = V.columns[min((a, b), key=score)]
+        out[old] = out.get(old, False) | pd.Series(same, V.index)
+    return out
 
 
 def main() -> None:
@@ -64,9 +72,11 @@ def main() -> None:
     spy = P["close"]["SPY"].notna()
     P = {f: x[spy] for f, x in P.items()}
     status = pd.read_parquet(ROOT / "assets.parquet").drop_duplicates("symbol").set_index("symbol")["status"]
-    twins = duplicates(P["volume"], status)
-    print("duplicate tickers removed", len(twins), twins)
-    P = {f: x.drop(columns=twins) for f, x in P.items()}
+    dup = twins(P["volume"], status)
+    print("duplicate tickers blanked", {k: int(x.sum()) for k, x in dup.items()})
+    for x in P.values():
+        for sym, days in dup.items():
+            x.loc[days, sym] = np.nan
     C = P["close"]
     med = (C * P["volume"]).rolling(63, min_periods=42).median().shift(1)
     # the 'all'-adjusted price is below the real one for dividend payers, so this $5 floor is slightly strict
