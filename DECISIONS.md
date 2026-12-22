@@ -531,9 +531,9 @@ Format: **D-NNN (date): decision.** Reason.
   - *Correction to D-055:* its 20.3% worst drop belongs to the walk-forward record, which switches parameters every six months. The
     rule that trades (15 stocks, 85%) fell 28.6% in Feb-Mar 2020, more than the baseline's 21%. That record itself hangs on a tie: three
     parameter sets had the same training Sharpe for early 2020 and the first one tried won (20.2% or 28.9%, depending on the order).
-    That bug is still open.
+    Fixed in D-062.
   - *Not changed:* `ibs` and `reversal_5d` still use "first columns win"; ties there are rare.
-- **D-062 (2026-12-22): exact training ties in the walk-forward (PROPOSED: the rule is built and off, waiting for Kai).** When parameter
+- **D-062 (2026-12-22): exact training ties in the walk-forward keep the set closest to the textbook (Kai: "Merge with rule on").** When parameter
   sets tie exactly on training Sharpe, the first one Optuna tried wins, so trial order decides the record. The `optuna` pick and PBO have
   the same fault.
   - *Size, all 22 searched families:* 39 of 380 windows tie (4 families); in 2 the tied sets then returned something different
@@ -543,12 +543,13 @@ Format: **D-NNN (date): decision.** Reason.
   - *Rule, written down before the first run:* `validation.walk_forward_tie_rule: nearest_default` keeps the set with the fewest changes from
     the family's textbook set, then the lowest values. A tie means the data give no reason to leave the textbook. Passed over: averaging the
     tied sets (the record of a mix nobody trades, and the book still needs one set).
-  - *What yes would change:* the nightly `high52` walk-forward candidate becomes 15 stocks at 0.90, a new id (`high52-99ce644d`) that has to
+  - *What changes:* the nightly `high52` walk-forward candidate becomes 15 stocks at 0.90, a new id (`high52-99ce644d`) that has to
     earn its own seat. `high52-66a79029` keeps its id, seat and rules, but is then re-tested on its own, so its stored worst drop goes from
-    21.3% to 28.6%. The setting stays `trial_order` until Kai decides.
-  - *That second change comes anyway in January 2027:* the id includes the last four windows, so the window opening on Jan 1 gives the
+    21.3% to 28.6%. That is over the 25% shadow screen, but a live seat is judged on forward results only, and its loss limit is the 10% cap
+    either way (tested).
+  - *The switch to its own record would have come anyway in January 2027:* the id includes the last four windows, so the window opening on Jan 1 gives the
     nightly candidate a new id (`high52-014366f3` if the parameters stay). The live rule's parameters never roll forward, although its
     hypothesis says they are re-chosen every 6 months.
   - *Display:* a walk-forward backtest now stores the current parameters' own Sharpe, worst drop and CAGR, the tie counts, and whether the
     record is stitched or fixed. STRAT shows them under the stitched numbers. No gate reads them.
-  - *Trials:* 901, counted as 19,768 to 20,668. No gate, seat, status or id changed.
+  - *Trials:* 901, counted as 19,768 to 20,668. No gate, seat or status changed, and no existing id.

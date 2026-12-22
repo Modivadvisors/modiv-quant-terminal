@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from quant.allocator import lifecycle
 from quant.config import load_config
 from quant.generator import pipeline
 from quant.generator.evaluate import Candidate, evaluate
@@ -78,8 +79,11 @@ def test_walk_forward_counts_exact_ties_and_says_when_they_matter():
 
 
 # ---- the rule ----------------------------------------------------------------------------------------
-def test_todays_behaviour_is_the_default_and_depends_on_trial_order(monkeypatch):
-    assert CFG["validation"]["walk_forward_tie_rule"] == "trial_order"  # changes only with Kai's yes (D-062)
+def test_the_order_independent_rule_is_on():
+    assert CFG["validation"]["walk_forward_tie_rule"] == "nearest_default"  # Kai's decision (D-062)
+
+
+def test_trial_order_was_the_bug(monkeypatch):
     t = _trials()
     one, _ = _candidates(t, "trial_order", monkeypatch)
     two, _ = _candidates([t[1], t[0], t[2], t[3]], "trial_order", monkeypatch)
@@ -159,6 +163,22 @@ def test_the_fixed_record_never_changes_the_verdict(monkeypatch):
     extra = {k for k in a if k.startswith("fixed_")}
     assert extra and not extra & set(b)
     assert repr({k: v for k, v in a.items() if k not in extra}) == repr(b)
+
+
+def test_a_live_strategy_keeps_its_seat_when_its_record_turns_from_stitched_to_fixed():
+    """D-062: the nightly candidate gets a new id, so high52-66a79029 is re-tested on its own (28.6% worst drop, over the
+    25% shadow screen). That screen is for shadow seats; a live seat is judged on forward results, with the same limits."""
+    now, days = pd.Timestamp("2027-01-08", tz="UTC"), pd.bdate_range("2026-12-23", "2027-01-07")
+    out = {}
+    for name, sr, dd in (("stitched", 0.83, 0.213), ("fixed", 0.877, 0.286)):
+        ev = {"passed": False, "oos_sharpe": sr, "oos_max_dd": dd, "pbo": 0.2, "oos_trades": 500, "fragile": False}
+        assert lifecycle.screen_pass(ev, CFG)[0] == (name == "stitched")
+        for path in (0.0, -0.001, -0.02):  # quiet, slightly losing, and past the 10% loss cap
+            s = lifecycle.StrategyState("live", pd.Timestamp("2026-12-22", tz="UTC"), pd.Series(path, index=days),
+                                        (sr * 0.0102 / 252**0.5, 0.0102), dd, "high52", ev)
+            out[name, path] = [c.new for c in lifecycle.review({"high52-66a79029": s}, CFG, now)]
+    for path, want in ((0.0, []), (-0.001, []), (-0.02, ["cut"])):
+        assert out["stitched", path] == out["fixed", path] == want
 
 
 def test_a_fixed_rule_is_labelled_fixed(monkeypatch):

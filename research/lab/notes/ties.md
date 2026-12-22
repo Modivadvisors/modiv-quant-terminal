@@ -93,3 +93,5 @@ fires, so it buys straight back. All 15 fast/slow pairs score the same with all 
 trial *order*; which sets get tried still depends on Optuna's seeded search wherever a grid is larger than the nightly budget.
 
 **Trials.** 901 (19,768 to 20,668): 766 backtests, repeats included, and 135 re-stitched records. Each one is in `work/ties/trials.csv`.
+
+**Decision.** Kai turned the rule on, 2026-12-22 (D-062).
