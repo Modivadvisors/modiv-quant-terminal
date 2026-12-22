@@ -96,3 +96,51 @@ H1 facts: same-slot continuation at 1-5 days against adjacent-slot placebo; last
 H2 (closing pressure, D): fade the last-half-hour move that the rest of the day does not explain; fill at next 09:30 bar open, hold 1 and 5 days.
 H3 (C): programme signature. H4: split I2's day leg into first half hour / midday / last hour; forced flow predicts the bounce comes from midday + last hour.
 All fills: next bar open, 5 bps a side.
+### Half-hour data: 31 names at 11:14 UTC (25 or so stocks, 6 equity ETFs)
+- **H1:** same-slot continuation at lag 1 is absent in these names (-0.3 bps, t -2.2; opening half hour *reverses* -3.9 bps, t -2.4); 40 cells, max 4 bps against a 10 bp round trip.
+- **H2 (closing pressure):** gross Sharpe 0.32 (1 day) and 0.30 (5 days), net -1.31 and -0.25. Too expensive. **H3 (programme signature): rejected**, gross -0.19.
+- **H4:** of the four parts of the day, only 5-day falls made in the LAST HOUR bounce in index ETFs: 62 bps per sd over 5 days (t 2.8); midday, open and night t < 1.3.
+  I had predicted midday + last hour, so half right. Mechanism: vol-target, leveraged-ETF and MOC selling is concentrated there.
+Fixed before testing **I4**: long an equity ETF when its 5-day last-hour return is below -1 sd, hold 5 days, equal weight; placebo = same rule on midday; then add the I2 night condition.
+- **I4 (last-hour selling bounce): the best lead, below the gates.** Six ETFs (SPY QQQ IWM EEM XLF EFA), invested about 11% of the time. Tester of 11:07 UTC.
+
+| Test | Net Sharpe | 2x cost | alpha t | Halves | Max DD |
+|---|---|---|---|---|---|
+| Last hour, hold 5 | 0.71 | 0.61 | 1.0 | 0.57 / 0.83 | -4.9% |
+| Placebo: midday, hold 5 | 0.01 | -0.05 | -2.4 | -0.24 / 0.45 | -17.5% |
+| Last hour + night buying, hold 5 | 0.62 | 0.52 | 1.2 | 0.26 / 1.01 | -3.9% |
+| Last hour, hold 10 | 0.61 | 0.55 | 0.2 | 0.39 / 0.83 | -9.1% |
+
+  12.4 bps per invested day against 0.2 for the midday placebo and 4.9 for buy-and-hold. Last hour minus midday: 14 bps/day, t 1.7, so even the placebo gap
+  is not significant. H4 chose the last hour on the same years, so I4 is NOT an independent confirmation. All eight years are positive.
+
+## 4. Summary
+| Idea | Verdict | Why |
+|---|---|---|
+| Tug of war by slot | true, untradeable | about 1 bp per trade |
+| A relay state space (reduced form; no Kalman filter was fitted) | no signal | gross about 0; neither inverted nor merely expensive |
+| B untested move / VWAP distance | rejected at 1-5 days | descriptive only; no stable coefficient |
+| E verdict on news | rejected | only ordinary post-gap drift |
+| F quiet-day reversal | known, too expensive | spanned by reversal factors |
+| G attention gap | noise | selected from many cells |
+| C/H3 programme signature | rejected | gross negative, 25-odd names |
+| D/H2 closing pressure in stocks | too expensive | 1-3 bps break-even |
+| I/I2/I4 forced day flow in index ETFs | promising, below gates | placebos fail as predicted; alpha t 1.0-1.9 |
+
+**Ledger:** 42 rows, 9 of which are descriptive or bookkeeping. The descriptive rows cover about 243 comparisons; row "looks-correction" adds counts missing from earlier rows.
+Rows up to 337 used the older testers; 374 onward the drift-charging one (374-376 were reproduced on the final file).
+**Not done:** no finalist frozen, no look-ahead audit, last-hour threshold flatness untested, pre-market/after-hours and auction data unused, stocks beyond the top ~25 at half-hour frequency.
+
+## 5. Next steps, in order
+1. **I4 on ETFs not used here.** When the half-hour set is complete, run the frozen rule (z < -1 on the 5-day last-hour sum, hold 5) once on DIA, VOO, XLE, XLK, XLV, XLI, XLU, FXI,
+   and on GLD and TLT, where equity vol-target flow is weaker. Accept only if the pooled event-day excess over buy-and-hold has t > 2. These share the same market days, so this is a weak replication;
+   the 2024+ exam is the only independent one.
+2. Condition on a computed flow proxy rather than the return: leveraged-ETF rebalancing demand = sum over funds of AUM*L*(L-1)*day return, over last-hour volume. Predict the bounce scales with it.
+3. Auction pressure: daily close (auction) over the 15:30 bar's close; fade over the next night and 5 days. Only for large moves, since 10 bps round trip.
+4. Rerun H2/H3 with 100+ names; H3 needs gross Sharpe > 0.5 before any more work. `work/clock/hh.py` builds the arrays, `hhtests.py` and `i4.py` run the tests.
+
+## 6. Pre-registration of the I4 replication (head of research, before the bars of these ETFs were looked at)
+One run of the frozen rule: 5-day sum of last-hour returns below -1 sd, long at the next open, hold 5 days. ETFs: DIA VOO XLE XLK XLV XLI XLU FXI.
+**Pass, all three:** (a) pooled event-day return minus the same ETF's average day has t > 2, clustered by date; (b) the last hour beats the midday placebo
+in at least 6 of 8 ETFs; (c) net Sharpe > 0.5 with both halves positive. Reported next to it, not part of the rule: the sector ETFs' part that SPY's own
+signal doesn't explain, because DIA and VOO are nearly the same thing as SPY. Any fail closes I4 as a standalone strategy.
