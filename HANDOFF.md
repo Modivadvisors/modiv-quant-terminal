@@ -165,6 +165,9 @@ DSR and PBO (CSCV, S=16).
   `gen:volatility`)
 
 ### What is holding money now
+> **Update, 2026-12-22 (D-055):** Kai moved the live seat to `high52-66a79029`, the 15 stocks closest to their 52-week high,
+> refreshed monthly. The baseline below is the fallback.
+
 | Strategy | Status | What it holds |
 |---|---|---|
 | `inverse_vol-bb83de4f` | **live** (the baseline) | SPY, IEF, GLD, EFA, EWC, TLT, weighted by inverse volatility |
@@ -288,8 +291,8 @@ drawdown, plus the shadow churn bug, since fixed). No idea-book pitches and no P
 | Date | Event |
 |---|---|
 | **Today, Fri Dec 18** | Last session before the break (also triple witching). **The book goes flat:** every position is sold between 15:00 and 15:45 ET with limit orders. Research tonight writes **Checkpoint 1's verdict**. The nightly email follows at about 6:41 pm. |
-| Dec 19 – Jan 3 | **Holiday pause.** No trading. Lab and research keep running, shadows keep being simulated, and the weekday PM tasks still run (there is nothing to trade). |
-| **Mon Jan 4, 2027** | Trading resumes automatically. Nothing needs to be switched on. |
+| Dec 19 – Dec 21 | **Holiday pause** (planned to Jan 3, cut short by D-052). No trading. Lab and research keep running, shadows keep being simulated, and the weekday PM tasks still run (there is nothing to trade). |
+| **Tue Dec 22** | Trading resumed early (Kai, D-052). NYSE holidays and early closes still apply. |
 | Every Friday after | Weekly checkpoint verdict. |
 | **Mar 14, 2027** | Daylight saving starts: shift the trade cron hours (see §3). |
 

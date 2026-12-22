@@ -695,3 +695,12 @@ def test_lifecycle_needs_a_board_vote_when_required(cfg):
     n = cfg["pipeline"]["shadow_min_sessions"]
     ok = {"A": _st("shadow", [0.001] * (n + 5), ev=_ev(False, sr=0.8, dsr=0.0), since="2026-12-01")}
     assert not [c for c in lc.review(ok, cfg, NOW) if c.new == "probation"]
+
+
+def test_owner_picked_holder_replaces_the_baseline_and_falls_back(cfg):
+    """D-055: Kai put a strategy that hasn't passed every test in the live seat. The nightly review leaves it
+    there even if its screen slips, the baseline stays out, and the baseline returns if the risk officer cuts it."""
+    ok = {"PICK": _st("live", ev=_ev(False, sr=0.2)), "BASE": _st("shadow")}
+    assert lc.review(ok, cfg, NOW, baseline_id="BASE") == []
+    bad = {"PICK": _st("live", fwd=(-0.06, -0.06), ev=_ev(False, sr=0.2)), "BASE": _st("shadow")}
+    assert {c.strategy_id: c.new for c in lc.review(bad, cfg, NOW, baseline_id="BASE")} == {"PICK": "cut", "BASE": "live"}

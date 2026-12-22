@@ -118,6 +118,8 @@ can (§4):
   - what it does and why it should work;
   - capacity: capital slots free out of 12.
   Also pitch a `revoke_strategy` for a holder that's clearly broken.
+  The current holder, `high52-66a79029`, holds the seat on Kai's decision, although it hasn't passed every test (D-055).
+  Failing those tests again is not a reason to revoke it. New evidence is, such as live results far below its backtest.
 - **Idea pitches** (0–3): single stocks for the idea book (`council_pitches`).
   - Data-backed thesis, `entry_limit` ≤ close × 1.01, stop at 1.5–2.5 × ATR, reward-to-risk ≥ 2,
     `max_hold_days` ≤ 60, weight ≤ 3%, idea book ≤ 10% in total, our universe only.

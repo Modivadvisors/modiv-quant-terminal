@@ -458,3 +458,13 @@ Format: **D-NNN (date): decision.** Reason.
   Text comes from fixed templates (`quant/reports/explain.py`), no LLM. The PNG goes to a private storage bucket with a
   7-day link; the queue is the setting `strategy_cards`, which the nightly email empties. A failed card never stops
   research and is retried. New dependency: matplotlib.
+- **D-055 (2026-12-22): the 52-week-high strategy takes the live seat from the inverse-vol baseline (Kai).** Neither passed
+  every test, so Kai asked for one with a better return or less risk; Claude picked this one. `high52-66a79029` against `inverse_vol-bb83de4f`, out of
+  sample since 2018: 14.3% against 5.5% a year, worst drop 20.3% against 21.3%, Sharpe 0.91 against 0.66, better in 7 of 9
+  years. This overrides the board's 0 of 5 vote of Dec 14 and skips the quarter-size probation; the seat, the 30% cap, the
+  regime scaling, every risk limit and the promotion tests are unchanged. The baseline goes to shadow and returns on its
+  own if the risk officer cuts the new holder. The board shouldn't revoke it only for the tests it already failed when Kai
+  chose it. Known weak points: its stock list is today's large companies, which flatters the backtest (holding the whole
+  list equally made 13.6% a year with a 33% drop); it lost about 5% over the last 26 weeks; and it swings nearly twice as much.
+  Passed over: `generated-c028ef39` (Sharpe 1.01). Its signal is the same for all 12 sector funds, so it always bought the
+  first three in our list (XLE, XLF, XLK); that result is an accident of ordering.
