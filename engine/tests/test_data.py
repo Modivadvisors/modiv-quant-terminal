@@ -75,3 +75,30 @@ def test_crosscheck_detects_disagreement(market):
 def test_spread_estimate_bounded(market):
     s = estimate_spreads_bps(market)
     assert ((s >= 1) & (s <= 150)).all()
+
+
+def test_symbol_added_after_the_cache_was_built_gets_its_full_history(cfg, tmp_path, monkeypatch):
+    """A stock added to the universe later used to get only the last few days, so it was silently never traded."""
+    from quant.data import panel
+    from quant.data.cache import ParquetCache
+
+    days = pd.bdate_range("2024-01-02", periods=400)
+    asked = []
+
+    def download(tickers, start, end=None):
+        asked.append((sorted(tickers), start))
+        return {f: pd.DataFrame(100.0, index=days[days >= pd.Timestamp(start)], columns=sorted(tickers))
+                for f in panel.yahoo.FIELDS}
+
+    monkeypatch.setattr(panel.yahoo, "download_daily", download)
+    monkeypatch.setattr(panel, "fred_series", lambda *a, **k: pd.Series(dtype=float))
+    monkeypatch.setattr(panel, "boc_series", lambda *a, **k: pd.DataFrame())
+    cache = ParquetCache(tmp_path)
+    old = [{"symbol": "AAPL", "yahoo": "AAPL", "market": "US"}]
+    panel.build_daily_panel(old, cfg, cache=cache)
+    md = panel.build_daily_panel([*old, {"symbol": "CM", "yahoo": "CM", "market": "US"}], cfg, cache=cache)
+    assert md.close["CM"].notna().sum() == len(days)
+    assert asked[-1] == (["CM"], cfg["data"]["history_start"])
+    n = len(asked)
+    panel.build_daily_panel([*old, {"symbol": "CM", "yahoo": "CM", "market": "US"}], cfg, cache=cache)
+    assert len(asked) == n + 1  # healed: back to one small refresh

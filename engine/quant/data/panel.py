@@ -96,6 +96,12 @@ def _merge(old: pd.DataFrame | None, new: pd.DataFrame) -> pd.DataFrame:
     return out.sort_index()
 
 
+def _short_history(frames: dict[str, pd.DataFrame], tickers: list[str], min_rows: int = 252) -> list[str]:
+    """Tickers the cache holds less than a year of closes for (or none at all)."""
+    n = frames["close"].reindex(columns=tickers).notna().sum()
+    return [t for t in tickers if n[t] < min_rows]
+
+
 def build_daily_panel(
     universe: list[dict],
     cfg: dict,
@@ -135,7 +141,13 @@ def build_daily_panel(
             last = max(v.index.max() for v in frames.values() if v is not None)
             inc_start = (last - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
             new = yahoo.download_daily(tickers, start=inc_start)
+            short = _short_history(frames, tickers)
             frames = {f: _merge(frames[f], new[f]) for f in yahoo.FIELDS}
+            if short:  # added to the universe after the cache was built: the refresh alone only brings a few days
+                full = yahoo.download_daily(short, start=start)
+                frames = {f: _merge(frames[f], full[f]) for f in yahoo.FIELDS}
+                if log:
+                    log.info("data", "Full history for symbols new to the cache", tickers=len(short), start=start)
             if log:
                 log.info("data", "Incremental daily refresh", since=inc_start, tickers=len(tickers))
         for f in yahoo.FIELDS:

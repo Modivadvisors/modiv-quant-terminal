@@ -464,7 +464,14 @@ Format: **D-NNN (date): decision.** Reason.
   years. This overrides the board's 0 of 5 vote of Dec 14 and skips the quarter-size probation; the seat, the 30% cap, the
   regime scaling, every risk limit and the promotion tests are unchanged. The baseline goes to shadow and returns on its
   own if the risk officer cuts the new holder. The board shouldn't revoke it only for the tests it already failed when Kai
-  chose it. Known weak points: its stock list is today's large companies, which flatters the backtest (holding the whole
-  list equally made 13.6% a year with a 33% drop); it lost about 5% over the last 26 weeks; and it swings nearly twice as much.
+  chose it. Known weak points: its stock list is today's large companies, which flatters the backtest (since
+  2018, holding all 62 equally made 18.7% a year, Sharpe 1.10, with a 31% drop: more return than the strategy, deeper drop;
+  its return beyond that list is 2.9% a year, t 0.7, so not proven skill); it lost about 5% over the last 26 weeks; and it swings nearly twice as much.
   Passed over: `generated-c028ef39` (Sharpe 1.01). Its signal is the same for all 12 sector funds, so it always bought the
   first three in our list (XLE, XLF, XLK); that result is an accident of ordering.
+- **D-056 (2026-12-22): symbols added to the universe get their full price history (data bug, fixed).** The daily price
+  refresh only fetched the last few days, also for symbols the cache had never held, until the next full reload (30 days
+  without a cache). The Canadian NYSE listings added on Dec 12 (D-045) therefore had about two weeks of prices, and no
+  stored backtest has a trade in them before 2026: rules that use them were tested without them. `build_daily_panel` now
+  downloads the full history of any symbol with less than a year in the cache. Results of strategies that use those names
+  will change at their next evaluation. The 62 US stocks and the live strategy were not affected.
