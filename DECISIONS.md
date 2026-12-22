@@ -425,3 +425,9 @@ Format: **D-NNN (date): decision.** Reason.
   the pause P&L. The first mark on Jan 4 is compared with Dec 18, so the whole pause move will count as one
   test day in the daily report, the daily-loss check and the final report's returns. No code excludes it yet;
   how to treat it is open for Kai to decide before Jan 4.
+- **D-050 (2026-12-22): Claude models by task (Kai).** Routine work runs on the lighter Sonnet tier (hourly
+  checks, collecting health facts, the nightly email). Judgement runs on the stronger Opus tier (trade
+  calls, the midday review, pitches, the board, strategy research, code fixes). The model is set on each
+  scheduled task; `agent/PLAYBOOK.md` says how work is split inside a task. An hourly check on the light
+  tier must get a strong-tier second opinion before a discretionary `exit` or `add`. Nothing changes in
+  the engine: research, the lab and the trade runs are Python and use no Claude model.

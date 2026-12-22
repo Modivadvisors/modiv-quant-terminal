@@ -5,6 +5,11 @@ system runs, where it stands now, and what comes next. Live numbers come from th
 07:23 UTC today. If anything here disagrees with `SPEC.md`, `CLAUDE.md` or `DECISIONS.md`, those
 files win.
 
+> **Update, 2026-12-22.** Section 10 said the book would be flat over the holiday pause. It isn't. On
+> Dec 18 the 15:07 ET run sold everything, then a bug made the 15:52 run buy it back. The bug is fixed
+> (D-048), but about $11.1k of the same six ETFs is held until trading resumes on Jan 4. How to count the
+> pause's P&L is open for Kai (D-049). Claude models are now split by task (D-050).
+
 ---
 
 ## 1. What this is, in one paragraph

@@ -16,6 +16,23 @@ improve the procedure but never weaken the **Never** list.
 Tools: the Supabase connector (project `yjrjlzoaxiaxugpqlidv`), the Gmail connector, `gh`, Python,
 web search if available, and the Agent tool (for board members).
 
+## Which model does what (D-050, Kai)
+Each scheduled task has its model set in the task's own settings. Inside a task, hand work to a
+subagent on the other tier with the Agent tool's `model` option.
+
+| Tier | Work |
+|---|---|
+| **Light** (Sonnet) | Hourly checks; collecting the health-check facts; building and sending the nightly email |
+| **Strong** (Opus) | Every judgement that moves money: `exit` and `add` calls, pitches, all five board members; the midday review; strategy research; code fixes |
+
+- A light-tier run never decides a trade alone. If a position looks like it needs an `exit` or an
+  `add`, it launches one `opus` subagent with the facts and writes the row only if that agent agrees.
+- Two things need no second opinion, because waiting is the bigger risk: an `exit` when a written stop or
+  target has been reached, and TRADING_ENABLED=false on a clear malfunction.
+- Board members run on the strong tier. Never move them to the light tier to save usage.
+- The email is written from the recorded facts. The PM checks it was sent once, and never resends
+  without looking in Sent first.
+
 ## How a strategy gets money
 1. The analysts screen it and seat it in **shadow** ($0, simulated on live prices).
 2. At the nightly meeting the PM pitches the best shadow strategies to the board (see below).
