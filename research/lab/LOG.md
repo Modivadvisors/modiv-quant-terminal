@@ -2,6 +2,15 @@
 
 Newest first. Each entry: the question, what was tried, what was learned, dead ends, the exact next step.
 
+## 2026-12-22, evening: "high/low-of-day reversal zones" from slides Kai sent. No.
+- **Claim:** option surfaces (Dupire, SABR), Kyle's lambda, Hawkes, GARCH and optimal transport mark the zone where the day's high or low will form ("92.4% probability").
+- **Rule** (`work/zones/zones.py`, fixed before the first run): fade the first touch of open +- k sigma (GARCH forecast), stop 0.5 sigma, out at the close. 15-minute bars, 2018-2023.
+- **Net Sharpe at 1 bp, QQQ / SPY / IWM:** 2 sigma 0.57 / 0.45 / -0.22 (118-145 trades, best gross t 1.6); 1 sigma -0.99 / -1.51 / -0.56 (676-840 trades);
+  1 sigma with a volume and price-impact "exhaustion" filter -0.51 / -0.52 / 0.10 (about 43 trades). At 5 bps the best is 0.23.
+- **The zone doesn't hold the extreme:** after a touch, the day's high or low stayed within 0.25 sigma beyond the zone 20-29% of the time (1 and 2 sigma), about what coin-flip bars give (24-30%).
+- **Not tested:** the option-surface parts (no option history before 2024). They fit today's option prices, which carry no view on where the day's high will be. Trials 400-402.
+- **Verdict:** dropped. Don't tune k, the stop or the filter.
+
 ## 2026-12-22, afternoon: a volume-profile breakout rule from a video Kai sent. No.
 - **Rule** (`work/video/profile.py`, settings read off the screen, fixed before the first run): levels at the thin spots of a volume-by-price histogram; trade breakouts of them, stop 3 ATR,
   target 6 ATR. The video shows one year of 5-minute Nasdaq futures; this is 15-minute QQQ, SPY and IWM, 2018-2023.
