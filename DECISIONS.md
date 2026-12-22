@@ -487,3 +487,10 @@ Format: **D-NNN (date): decision.** Reason.
   down first, never making a pass mark easier. Kai hears from us once a night, plus at once if something breaks and trading is
   paused. `.claude/settings.json` lets sessions on this repo work without a prompt per command. Unchanged: no real money, no higher risk
   limits, no secrets in the open, the kill switch and the test calendar stay with Kai.
+- **D-059 (2026-12-22): tests charge measured trading costs (Kai).** Measured from historical best bid/ask quotes at 09:45 New York, 2016-2023;
+  the charge is the upper 95% bound of the mean half-spread plus 1 bp. A side: US stocks 6.5 bps (HSY, PAYX, YUM 9.5), Canadian companies in New York
+  5, the eleven biggest funds 2, other funds 4, FLCA 13. This replaces max(5 bps, half an estimated spread): the estimate was noise for liquid names
+  (NVDA 121 bps, GLD 43, SPY 1). The old rule stays for symbols without a measurement; market impact and the 2x stress test are unchanged. The average
+  charge over the 127 symbols falls from 10.2 to 5.5 bps. Effect on the 18 seated daily strategies: Sharpe since 2018 changes by -0.03 to +0.13, median +0.02;
+  the live one goes from 0.86 to 0.87. No promotion gate changed. Stored results update at each strategy's next evaluation. The lab
+  charges by liquidity rank: 6.5 / 9.5 / 13.5 / 21.5.

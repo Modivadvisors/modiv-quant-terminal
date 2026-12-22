@@ -29,6 +29,7 @@ ANN = np.sqrt(252)
 MAX_ABS_RET = 3.0  # above this it is a data error. Real squeezes (GME +135%) stay in, or short books would look too good
 BAD_DAYS = pd.read_csv(HERE / "bad_days.csv", parse_dates=["date"])  # false jumps: checked against a second vendor
 BORROW = 0.005     # yearly borrow fee on shorts
+MEASURED_ETFS = ["SPY", "IWM", "EFA", "EEM", "VNQ", "TLT", "IEF", "LQD", "HYG", "EWC", "GLD"]
 DELIST_LOSS = -0.30  # paid by a holder when a collapsed stock stops trading for good (Shumway 1997)
 
 
@@ -80,9 +81,13 @@ class Data:
 
     @cached_property
     def cost_bps(self) -> pd.DataFrame:
-        """One-way cost: 5 bps in the top 300 (the engine's floor), 8 to rank 600, 12 to 1,000, 20 beyond."""
-        r = self.rank
-        return pd.DataFrame(np.select([r <= 300, r <= 600, r > 1000], [5.0, 8.0, 20.0], 12.0), index=r.index, columns=r.columns)
+        """One-way cost by liquidity rank, from quotes measured at 09:45 (notes/costs.md): stocks 6.5 bps in the top 300,
+        9.5 to rank 600, 13.5 to 1,000, 21.5 beyond; the eleven measured ETFs 2; other ETFs 5 / 8 / 12 / 20 as before."""
+        r, bands = self.rank, lambda a, b, c, d: np.select([self.rank <= 300, self.rank <= 600, self.rank > 1000], [a, b, d], c)
+        etf = self.meta["etf"].astype(bool).reindex(r.columns, fill_value=False).to_numpy()
+        out = pd.DataFrame(np.where(etf, bands(5.0, 8.0, 12.0, 20.0), bands(6.5, 9.5, 13.5, 21.5)), index=r.index, columns=r.columns)
+        out.loc[:, out.columns.isin(MEASURED_ETFS)] = 2.0
+        return out
 
     @cached_property
     def delisting(self) -> pd.DataFrame:
@@ -146,7 +151,7 @@ def simulate(w: pd.DataFrame, d: Data, execution: str = "open", mult: float = 1.
     they drifted with prices, not from yesterday's targets."""
     w = w.reindex(index=d.close.index, columns=d.close.columns).fillna(0.0)
     h = w.shift(1).fillna(0.0).where(d.open.notna() & d.close.notna(), 0.0)  # decided at t, traded on t+1
-    bps = d.cost_bps.fillna(12.0) * mult / 1e4
+    bps = d.cost_bps * mult / 1e4
     prev = h.shift(1).fillna(0)
     gap, intra = d.gap.fillna(0) + d.delisting, d.intra.fillna(0)
     if execution in ("open", "close"):

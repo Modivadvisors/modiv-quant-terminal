@@ -37,7 +37,7 @@ def test_timing_uses_the_next_open():
     assert g.iloc[101] == pytest.approx(d.close.iloc[101, 3] / d.open.iloc[101, 3] - 1)
     assert g.iloc[102] == pytest.approx(d.open.iloc[102, 3] / d.close.iloc[101, 3] - 1)
     assert g.drop(g.index[[101, 102]]).abs().sum() == 0
-    assert lab.simulate(w, d)["cost"].sum() == pytest.approx(2 * 5e-4)
+    assert lab.simulate(w, d)["cost"].sum() == pytest.approx(2 * 6.5e-4)  # a stock in the top 300
     assert lab.simulate(w, d, "overnight")["gross"].iloc[102] == pytest.approx(g.iloc[102])
     assert lab.simulate(w, d, "intraday")["gross"].iloc[101] == pytest.approx(g.iloc[101])
 

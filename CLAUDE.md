@@ -93,7 +93,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 - No look-ahead: signal on bar t, fill at t+1 open (or the next 15-min bar). A leaky canary test must fail.
 - Walk-forward (e.g. 3y train / 6m test, 2015 to now). Report OOS only, covering 2020 and 2022.
 - Purging and embargo for anything trained on labels.
-- Costs: US slippage max(5bps, ½ spread) plus impact above 1% of 15-min volume; CA max(8bps, ½ spread),
+- Costs: US slippage as measured from quotes (`costs.us.measured_slippage_*`, D-059; max(5bps, ½ spread) if unmeasured) plus impact above 1% of 15-min volume; CA max(8bps, ½ spread),
   commission $0 (plus a $4.95 scenario), extra slippage when quotes are delayed. Re-run at 2× costs and
   flag strategies that die there as FRAGILE.
 - DSR (Bailey & López de Prado) and PBO via CSCV (S=16).

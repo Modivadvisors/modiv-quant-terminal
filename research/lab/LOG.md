@@ -2,6 +2,12 @@
 
 Newest first. Each entry: the question, what was tried, what was learned, dead ends, the exact next step.
 
+## 2026-12-22, night: measured trading costs are in, and the six-signal mix is closed
+- **Costs** (`notes/costs.md`, about 8,500 quote samples): a side, stocks 6.5 bps in the top 300, 9.5 to rank 600, 13.5 to 1,000, 21.5 beyond (were 5 / 8 / 12 / 20); eleven big ETFs 2 (was 5).
+  `lab.py` now charges these. Trials 1-402 used the old numbers, so compare old and new net Sharpes with care.
+- **The mix, rerun once with them** (trials 403-404, identical weights): net 0.01 on the top 1,000, -2.18 on ranks 1,001-2,000. Failed again. **Dead end, closed for good.**
+- **What this opens:** the big ETFs are much cheaper than we assumed, and stock spreads at midday and the close are a third to a half of those at 09:45. A signal designed for either is a new idea, not a re-run.
+
 ## 2026-12-22, evening: "high/low-of-day reversal zones" from slides Kai sent. No.
 - **Claim:** option surfaces (Dupire, SABR), Kyle's lambda, Hawkes, GARCH and optimal transport mark the zone where the day's high or low will form ("92.4% probability").
 - **Rule** (`work/zones/zones.py`, fixed before the first run): fade the first touch of open +- k sigma (GARCH forecast), stop 0.5 sigma, out at the close. 15-minute bars, 2018-2023.
