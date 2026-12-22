@@ -2,6 +2,14 @@
 
 Newest first. Each entry: the question, what was tried, what was learned, dead ends, the exact next step.
 
+## 2026-12-22, afternoon: a volume-profile breakout rule from a video Kai sent. No.
+- **Rule** (`work/video/profile.py`, settings read off the screen, fixed before the first run): levels at the thin spots of a volume-by-price histogram; trade breakouts of them, stop 3 ATR,
+  target 6 ATR. The video shows one year of 5-minute Nasdaq futures; this is 15-minute QQQ, SPY and IWM, 2018-2023.
+- **Result** (trials 398-399, net Sharpe at 1 bp / 5 bps a side): troughs + breakouts QQQ 0.57 / 0.11, SPY 0.38 / -0.23, IWM 0.01 / -0.43. Peaks and rejections added: 0.74 / -0.06, 0.02 / -1.02,
+  0.07 / -0.64. On QQQ it beats 95-98% of random entries with the same exits, on SPY and IWM 64-85%.
+- **Verdict:** below the 1.0 gate even at 1 bp, and it doesn't carry over from QQQ to SPY or IWM. The video's own numbers (478 trades, 37.2% winners, profit factor 1.18) give t about 1.7 before
+  counting a dozen tuned parameters. Dropped; don't tune it.
+
 ## 2026-12-22, later: do the weak leads add up? No
 **Question.** Six weak, different signals, frozen in advance, equal risk, trades netted: is the mix a real edge? (`notes/combination.md`, trials 394-397)
 **Answer.** Failed both pre-registered tests; the exam stays sealed. Development data: net 0.09, gross 1.32, alpha t -0.5. Unseen stocks (ranks 1,001-2,000): net -1.97, gross 0.95.
