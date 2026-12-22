@@ -10,10 +10,12 @@ and only then tests it.
 | `build.py` | Point-in-time universe: the 1,000 most-traded US stocks and ETFs each day, delisted names included |
 | `lab.py` | `load()`, `neutral()`, `test()`, `gates()`: next-bar execution, costs, known-factor attribution, trial ledger |
 | `exam.py` | Look-ahead audit, then one sealed run on 2024–2026 per finalist |
+| `ledger.py`, `remote.sh` | Permanent trial ledger in the database; run a test in GitHub Actions and read the result |
+| `LAB_PANEL=dev_next` | A second universe (ranks 1,001–2,000) for pre-registered replications on unseen stocks |
 | `trials/*.jsonl` | Every test ever run, good or bad. Append-only |
 | `notes/*.md` | Each researcher's write-up: theory, papers read, what failed and why |
 | `finalists/*.py` | Frozen strategies |
-| `exam_log.jsonl` | Every exam sitting |
+| `LOG.md` | The running diary: results, dead ends, next steps |
 
 ## Rules
 1. **Mechanism first.** Write who is on the other side, why they accept losing, and what the data must show if the

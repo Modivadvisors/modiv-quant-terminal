@@ -34,5 +34,6 @@ crowd-vs-institution split from trade size; entropy as a warning signal; vol-con
 4. **Closing-print fade on index-block days** (info): only if half-hour bars show it pays more than 10.7 bps.
 5. The residual-dispersion gauge as a timing input for books we already run. Never tested.
 
-**Next step:** thread 1. Threads 1, 3 and 4 need data that the cloud lab doesn't hold yet (daily panels only), so if it is still missing, do thread 5.
+**Next step:** thread 1. The cloud lab fills in half-hour bars and then headlines a few hours a night (`originals.yml`, mode `extra`); a test
+script finds them in `engine/.cache/research/halfhour/` and `news/`. If they are still missing, do thread 5.
 

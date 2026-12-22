@@ -4,6 +4,7 @@
 #   mode=exam : the single sealed 2024+ sitting of finalists/<name>.py (the database allows one per name)
 #   mode=show : print the latest trials and every exam result
 #   mode=note : target = "original research: ..." → one line in events_log for the nightly report
+#   mode=extra: half-hour bars (160 most liquid names) and headlines, 2016-2023; resumes where it stopped
 #   mode=data : download and rebuild the panels (also every Saturday)
 # It never trades, never touches capital, and prints results to the log for the daily research session.
 name: originals
@@ -12,23 +13,24 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "test, check, exam, show, note or data"
+        description: "test, check, exam, show, note, extra or data"
         required: true
         default: "test"
         type: choice
-        options: [test, check, exam, show, note, data]
+        options: [test, check, exam, show, note, extra, data]
       target:
         description: "test: script path, e.g. research/lab/work/daily/x.py · check/exam: finalist name"
         required: false
         default: ""
   schedule:
-    - cron: "23 6 * * 6"
+    - cron: "23 6 * * 6"      # data
+    - cron: "37 3 * * *"      # extra: half-hour bars and headlines, a few hours a night until complete, then a no-op
 
 permissions:
   contents: read
 
 concurrency:
-  group: originals-${{ inputs.mode == 'test' && github.run_id || inputs.mode || 'data' }}
+  group: originals-${{ inputs.mode == 'test' && github.run_id || inputs.mode || github.event.schedule }}
   cancel-in-progress: false
 
 jobs:
@@ -36,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:
-      MODE: ${{ inputs.mode || 'data' }}
+      MODE: ${{ inputs.mode || (github.event.schedule == '37 3 * * *' && 'extra' || 'data') }}
       TARGET: ${{ inputs.target }}
       OMP_NUM_THREADS: "2"
       OPENBLAS_NUM_THREADS: "2"
@@ -48,7 +50,7 @@ jobs:
             test) [[ "$TARGET" =~ ^research/lab/work/[A-Za-z0-9_/-]+\.py$ ]] ;;
             check|exam) [[ "$TARGET" =~ ^[A-Za-z0-9_-]+$ ]] ;;
             note) [[ "$TARGET" == "original research:"* ]] ;;
-            show|data) true ;;
+            show|extra|data) true ;;
           esac
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,10 +73,41 @@ jobs:
         if: env.MODE == 'test' || env.MODE == 'check' || env.MODE == 'exam'
         uses: actions/cache/restore@v4
         with:
-          path: engine/.cache/research/panel/dev
+          path: |
+            engine/.cache/research/panel/dev
+            engine/.cache/research/panel/dev_next
           key: lab-dev-${{ github.run_id }}
           restore-keys: lab-dev-
           fail-on-cache-miss: true
+      - name: Half-hour bars and headlines (as far as they have been downloaded)
+        if: env.MODE == 'test' || env.MODE == 'check' || env.MODE == 'exam' || env.MODE == 'extra'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            engine/.cache/research/halfhour
+            engine/.cache/research/news
+          key: lab-extra-${{ github.run_id }}
+          restore-keys: lab-extra-
+      - name: Download more of them
+        if: env.MODE == 'extra'
+        env:
+          ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+          LAB_PER_MIN: "120"      # the engine and the nightly research share the 200 a minute
+        run: |
+          mkdir -p engine/.cache/research
+          cp research/lab/liquid_intraday.txt engine/.cache/research/
+          timeout 270m bash -c 'engine/.venv/bin/python research/lab/fetch.py halfhour && engine/.venv/bin/python research/lab/fetch.py news' || true
+          for d in halfhour news; do echo "$d: $(ls engine/.cache/research/$d/*.parquet 2>/dev/null | wc -l) files"; done
+          rm -f engine/.cache/research/{halfhour,news}/*.tmp
+      - name: Keep them
+        if: env.MODE == 'extra'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            engine/.cache/research/halfhour
+            engine/.cache/research/news
+          key: lab-extra-${{ github.run_id }}
       - name: Exam data (exam mode only)
         if: env.MODE == 'exam'
         uses: actions/cache/restore@v4
@@ -123,12 +156,15 @@ jobs:
           engine/.venv/bin/python research/lab/fetch.py assets
           engine/.venv/bin/python research/lab/fetch.py daily
           engine/.venv/bin/python research/lab/build.py
+          engine/.venv/bin/python research/lab/build.py next
           du -sh engine/.cache/research/panel/*
       - name: Save development data
         if: env.MODE == 'data'
         uses: actions/cache/save@v4
         with:
-          path: engine/.cache/research/panel/dev
+          path: |
+            engine/.cache/research/panel/dev
+            engine/.cache/research/panel/dev_next
           key: lab-dev-${{ github.run_id }}
       - name: Save exam data
         if: env.MODE == 'data'
