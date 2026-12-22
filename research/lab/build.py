@@ -99,8 +99,8 @@ def main() -> None:
         meta.loc[P["member"].loc[:end].any()].to_parquet(d / "meta.parquet")
         print(split, y.loc[:, live].shape, y.index[0].date(), y.index[-1].date())
     stock = ~meta["etf"].astype(bool)
-    dev_rank = P["rank"].loc[:DEV_END]
-    top = dev_rank.columns[(dev_rank <= 200).sum() >= 60]
+    dev_rank = P["rank"].loc[:DEV_END].where(P["member"].loc[:DEV_END])
+    top = dev_rank.median()[dev_rank.notna().sum() > 1000].nsmallest(160).index
     names = ROOT / "liquid_intraday.txt"
     if not names.exists():  # the downloaded chunks are numbered by this list, so it is written once
         names.write_text("\n".join(top))

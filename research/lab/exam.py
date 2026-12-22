@@ -41,15 +41,24 @@ class Truncated(Data):
         self.__dict__["meta"] = base.meta
 
 
-def check(m, d: Data, n: int = 4, seed: int = 7) -> float:
-    """Largest weight difference between the full run and runs that stop at random dates. Should be ~0."""
-    full = m.weights(d)
-    days = np.random.default_rng(seed).choice(np.arange(600, len(d.close) - 5), n, replace=False)
+def check(m, d: Data, n: int = 6, seed: int = 7) -> float:
+    """Largest weight difference between the full run and runs that stop at random dates. Should be ~0.
+
+    Half the dates come from days when the full run holds something, so a calendar strategy that is flat most
+    of the month can't pass without being tested; the rest are drawn from all days (a leak can also hide a trade)."""
+    full = m.weights(d).reindex(d.close.index).fillna(0.0)
+    rng, days = np.random.default_rng(seed), np.arange(min(600, len(d.close) // 2), len(d.close) - 5)
+    active = days[full.abs().sum(axis=1).to_numpy()[days] > 0]
+    if len(active) < n:
+        raise SystemExit("FAILED: the strategy holds almost nothing, so it can't be audited")
+    pick = {*rng.choice(active, n // 2, replace=False), *rng.choice(days, n - n // 2, replace=False)}
     worst = 0.0
-    for i in days:
+    for i in sorted(pick):
         t = d.close.index[i]
         cut = m.weights(Truncated(d, t)).reindex(columns=full.columns).fillna(0.0)
-        worst = max(worst, float((cut.loc[t] - full.fillna(0.0).loc[t]).abs().max()))
+        if t not in cut.index:
+            raise SystemExit(f"FAILED: no weights on {t.date()} when the data ends there")
+        worst = max(worst, float((cut.loc[t] - full.loc[t]).abs().max()))
     return worst
 
 

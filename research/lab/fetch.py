@@ -20,7 +20,7 @@ import requests
 OUT = Path(__file__).resolve().parents[2] / "engine" / ".cache" / "research"
 DATA = "https://data.alpaca.markets"
 START, END = "2016-01-01", os.environ.get("LAB_END", "2026-12-19")  # LAB_END: first day not included
-PER_MIN = 150
+PER_MIN = int(os.environ.get("LAB_PER_MIN", "150"))
 _lock, _next = threading.Lock(), [0.0]
 _s = requests.Session()
 
@@ -144,7 +144,7 @@ if __name__ == "__main__":
     elif what in ("halfhour", "halfhour_exam"):
         names = (OUT / "liquid_intraday.txt").read_text().split()
         span = (START, "2024-01-01") if what == "halfhour" else ("2024-01-01", END)
-        bars(what, "30Min", "split", names, 4, *span)
+        bars(what, "30Min", "split", names, 1, *span)  # a page holds only ~17 days, so go by name, most liquid first
     elif what == "news":
         news("news", START, "2024-01-01")
     elif what == "news_exam":

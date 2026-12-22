@@ -18,27 +18,43 @@ def eig_loadings(R, k):
     V = Z.T @ U / np.sqrt(np.maximum(lam * len(Z), 1e-9))
     return s, V.astype("float32"), lam
 
-def residuals(r, mask, k=15, win=252, step=5, parts=None, hook=None):
-    """One-step-ahead residuals: loadings use days < t only. ``parts``: other return pieces (gap, intra) projected the same way."""
+def residuals(r, mask, adv, k=15, win=252, step=5, parts=None, knn=10, dup=0.95):
+    """One-step-ahead residuals: loadings use days < t only. ``parts``: other return pieces (gap, intra), same projection.
+    Drops the less liquid of any two names whose trailing correlation exceeds ``dup`` (share classes, stock-for-stock deals).
+    Also returns the kNN graph of residual correlation at each re-estimation: (step index per day, neighbours, weights)."""
     T, N = r.shape
     r0 = np.nan_to_num(r)
     out = [np.full((T, N), np.nan, "float32") for _ in range(1 + len(parts or []))]
     pieces = [r0] + [np.nan_to_num(p) for p in (parts or [])]
-    idx = None
+    idx, snap, NB, WT = None, np.full(T, -1, "int32"), [], []
+    fin = np.isfinite(r)
     for t in range(win, T):
-        if idx is None or (t - win) % step == 0:
-            ok = mask[t] & (np.isfinite(r[t - win:t]).mean(0) > 0.9)
-            idx = np.flatnonzero(ok)
+        if idx is None or t % step == 0:  # anchored to the calendar index, so truncated histories agree
+            idx = np.flatnonzero(mask[t] & (fin[t - win:t].mean(0) > 0.9))
             if len(idx) < 100:
                 idx = None; continue
             w = np.clip(r0[t - win:t, idx], -0.25, 0.25)
+            Z = (w - w.mean(0)) / (w.std(0) + 1e-8)
+            C = Z.T @ Z / win
+            liq = np.nan_to_num(adv[t, idx]); hi = np.argwhere(np.triu(C, 1) > dup)
+            drop = {i if liq[i] < liq[j] else j for i, j in hi}
+            keep = np.array([q not in drop for q in range(len(idx))])
+            idx, w, Z = idx[keep], w[:, keep], Z[:, keep]
             s, V, lam = eig_loadings(w, k)
-            if hook is not None: hook(t, idx, w, s, V, lam)
+            E = Z - (Z @ V) @ V.T
+            E /= E.std(0) + 1e-8
+            C = E.T @ E / win; np.fill_diagonal(C, -1)
+            top = np.argpartition(-C, knn, axis=1)[:, :knn]
+            val = np.maximum(np.take_along_axis(C, top, 1), 0.0)
+            nb = np.zeros((N, knn), "int16"); wt = np.zeros((N, knn), "float32")
+            nb[idx], wt[idx] = idx[top], val
+            NB.append(nb); WT.append(wt)
+        snap[t] = len(NB) - 1
         for o, p in zip(out, pieces):
             z = p[t, idx] / s
             e = s * (z - V @ (V.T @ z))
-            o[t, idx] = np.where(np.isfinite(r[t, idx]), e, np.nan)
-    return out
+            o[t, idx] = np.where(fin[t, idx], e, np.nan)
+    return out, snap, np.array(NB), np.array(WT)
 
 @njit(cache=True)
 def band(target, b):
@@ -114,17 +130,35 @@ def book(P, d, gross=1.0, floor=60):
     return w
 
 def prep(k=15, step=5):
-    """Clean returns, residuals of the total / gap / intraday return and masks; cached on disk (dev data only)."""
+    """Residuals of the total / gap / intraday return, masks and graph; cached on disk (dev data only)."""
     from lab import load
     d = load(); f = CACHE / f"resid_{k}_{step}.npz"
     stk = d.stocks.to_numpy()
     if not f.exists():
         r, g, h = (x.to_numpy("float32") for x in (d.ret, d.gap, d.intra))
-        # member[t] uses data to t-1, so the loadings and the universe of day t are known before day t
-        e, eg, eh = residuals(r, stk, k=k, step=step, parts=[g, h])
-        np.savez(f, e=e, eg=eg, eh=eh)
-    z = np.load(f)
-    return d, stk, z["e"], z["eg"], z["eh"]
+        # member[t] and adv[t] use data to t-1, so the loadings and universe of day t are known before day t
+        (e, eg, eh), snap, nb, wt = residuals(r, stk, d.adv.to_numpy("float32"), k=k, step=step, parts=[g, h])
+        np.savez(f, e=e, eg=eg, eh=eh, snap=snap, nb=nb, wt=wt)
+    z = np.load(f); G = (z["snap"], z["nb"], z["wt"])
+    return d, stk, z["e"], z["eg"], z["eh"], G
+
+def neigh(x, G):
+    """Weighted mean of x over each name's graph neighbours, day by day (graph known before the day)."""
+    snap, nb, wt = G; out = np.full(x.shape, np.nan, "float32")
+    for t in np.flatnonzero(snap >= 0):
+        n, w = nb[snap[t]].astype(int), wt[snap[t]]
+        v = x[t][n]; ok = np.isfinite(v); q = (w * ok).sum(1)
+        out[t] = np.where(q > 0.1, np.where(ok, v * w, 0).sum(1) / np.maximum(q, 1e-9), np.nan)
+    return out
+
+def fwd(e, eh, h, skip=0):
+    """Residual return from the open of t+1+skip, h days."""
+    T = len(e); out = np.full(e.shape, np.nan, "float32")
+    c = np.cumsum(np.nan_to_num(e).astype("float64"), 0)
+    a = 1 + skip
+    if T > a + h:
+        out[:T - a - h + 1] = eh[a:T - h + 1] + (c[a + h - 1:] - c[a:T - h + 1])
+    return out
 
 def ic_log(name, s, fwd, mask, hyp, show=True, **extra):
     """Daily rank IC of a signal with a forward return, logged to the ledger as a trial (a look is a test)."""
@@ -143,3 +177,32 @@ def ic_log(name, s, fwd, mask, hyp, show=True, **extra):
     k = log_trial(row)
     if show: print(f"[trial {k}] IC {name}: {ic.mean():+.4f} t {t:+.1f} halves {ic[:h].mean():+.4f}/{ic[h:].mean():+.4f}", flush=True)
     return ic
+
+def feats(d, e, eg, eh):
+    """Features in units of trailing residual vol; everything known at the close of day t."""
+    sg = pd.DataFrame(e).clip(-.25, .25).rolling(63, min_periods=40).std().shift(1).to_numpy("float32")
+    v = d.volume; av = np.log(v / v.rolling(63, min_periods=40).median().shift(1)).clip(-2, 3)
+    ts = np.log((v * d.vwap / d.trades).where(d.trades > 0)); ts = (ts - ts.rolling(63, min_periods=40).median().shift(1)).clip(-2, 2)
+    cl = lambda x: np.clip(x / sg, -5, 5)
+    def cz(x, m):
+        x = np.where(m, x, np.nan); return ((x - np.nanmean(x, 1, keepdims=True)) / (np.nanstd(x, 1, keepdims=True) + 1e-9)).astype("float32")
+    m = np.isfinite(e) & np.isfinite(sg)
+    return sg, cl(eh), cl(eg), cz(av.to_numpy(), m), cz(ts.to_numpy(), m)
+
+def fama_macbeth(name, X, y, hyp, overlap=1, sub=None, **extra):
+    """Daily cross-sectional regressions of y on the dict of features X. Logged as one trial. y in vol units."""
+    from lab import log_trial
+    K = list(X); T = len(y); B = np.full((T, len(K)), np.nan)
+    for t in range(T):
+        A = np.stack([X[k][t] for k in K], 1); ok = np.isfinite(A).all(1) & np.isfinite(y[t])
+        if sub is not None: ok &= sub[t]
+        if ok.sum() < 100: continue
+        a = A[ok].astype("float64"); a = np.clip((a - a.mean(0)) / (a.std(0) + 1e-9), -5, 5); q = np.clip(y[t, ok].astype("float64"), -8, 8)
+        B[t] = np.linalg.lstsq(np.column_stack([a, np.ones(len(a))]), q, rcond=None)[0][:-1]
+    B = B[np.isfinite(B).all(1)]; n = len(B); x = B - B.mean(0); v = (x * x).mean(0)
+    for j in range(1, overlap + 1): v += 2 * (1 - j / (overlap + 1)) * (x[j:] * x[:-j]).mean(0)
+    tt = B.mean(0) / np.sqrt(v / n); h = n // 2
+    res = {k: [round(float(B[:, i].mean() * 100), 3), round(float(tt[i]), 1), round(float(B[:h, i].mean() * 100), 3), round(float(B[h:, i].mean() * 100), 3)] for i, k in enumerate(K)}
+    k = log_trial(dict(who="network", name=name, hypothesis=hyp, execution="fama-macbeth", sharpe=float("nan"), coef=res, **extra))
+    print(f"[trial {k}] FM {name} (coef x100 in vol units per 1 sd, t, half1, half2)"); [print(f"    {a:16s} {b[0]:+7.3f}  t {b[1]:+5.1f}   {b[2]:+7.3f} {b[3]:+7.3f}") for a, b in res.items()]
+    return B

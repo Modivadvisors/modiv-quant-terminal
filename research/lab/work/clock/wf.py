@@ -1,8 +1,7 @@
 """walk-forward pooled ridge from daily cross-products (memory-light)."""
 from common import *
 def fwd_open(d, H):  # open t+1 -> open t+1+H
-    o = d.open.ffill(limit=3); r = o.shift(-(H+1))/o.shift(-1)-1
-    return r.where(r.abs() < 1)
+    o = (d.px*(d.open/d.close)).ffill(limit=3); return o.shift(-(H+1))/o.shift(-1)-1  # clean index at the open
 def walk(feats, y, mask, H, start=504, refit=21, lam=1e-2, window=None):
     """feats dict of frames already cross-sectionally scaled. returns score frame and coef path"""
     M = mask.to_numpy(); Y = y.to_numpy(); F = [f.to_numpy(dtype="float32") for f in feats.values()]; K = len(F); n = len(M)

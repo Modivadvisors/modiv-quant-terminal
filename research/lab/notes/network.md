@@ -59,3 +59,9 @@ new stock-to-stock prediction, and it is mostly noise at N^2 parameters / 252 da
 
 **Trading rule.** Band: hold `w_t = clip(w_{t-1}, target - b, target + b)`. Longer holding must raise net Sharpe up to
 about the signal's half-life, then lower it.
+
+## 4. Results (running log)
+- H0 baseline: PCA15+OU gross Sharpe 0.43, net -0.90 (5 PCs: 0.52 / -0.68; top 300 names: gross -0.03; at the close: 0.32 / -1.06).
+  Breakeven 2.8 bps a side. Only 2020 was positive. As predicted by the literature: the public version is dead after costs.
+- H1/H2 one-day shocks (trials 280-293, daily regressions): own-move reversal has the right sign but |t| <= 1.5; the volume
+  interaction flips sign between halves; neighbours' gap spills over at t 1.5 on day one and is gone afterwards; placebo graph ~0.

@@ -59,3 +59,22 @@ r_L not matched by the rest of the day. Needs large moves to pay 10 bps round tr
 **Execution limits:** shorts <= 30%, so finalists run 30% long / 30% short, not 50/50.
 
 ## 3. Results
+(The panel was rebuilt after the first session; numbers from the first session, trials 205-208 and 222-227, are on the old panel.)
+- **Facts, top 600 stocks (old panel).** Night winners keep winning at night (gross Sharpe 0.75) and lose by day (-0.68); day winners win by
+  day (0.36) and lose at night (-0.82). The tug-of-war signs are all as published, but worth about 1 bp per trade against a 5-8 bp cost.
+- **Slot kernels, clean panel (descriptive, logged).** 1/5/21-day Fama-MacBeth on night and day returns, abnormal volume, VWAP-to-close and
+  tug frequency: no close-to-close coefficient is stable in both halves. Largest next-day coefficient 1.6 bps per 1 sd.
+  B1 (low-volume moves reverse more) is not there at 1-5 days; B2 (VWAP distance) is zero.
+### Added before testing: E. Verdict on news
+A gap of 3+ sd is a public signal; the day session is the institutions' answer to it. If they push the same way on high volume the
+night price was too small (drift); if they push back it was overdone. E[r(H) | gap g, day r_D] = b*r_D*1(|g|>3), b > 0.
+Placebo: the same r_D on days without a gap must have b <= 0.
+- **A (relay), clean panel: no signal rather than inverted or too expensive.** Gross Sharpe -0.10, net -0.54, alpha t -2.9. An inverted
+  book would gross +0.10 before paying costs. Pooled weights flip sign between refits; the random N/D swap does as badly (old panel).
+- **A4 ETF placebo failed the wrong way:** ETFs show *more* day-session reversal (-6.8 bps/sd at 5 days, t -2.4, second half only)
+  than stocks. Index and macro ETFs one at a time: |t| <= 2.1 in 56 cells, i.e. chance.
+- **E (verdict on news): rejected.** 4,022 gaps of 3+ sd: day-session coefficient -6 bps (t -1.3) at 5 days, about 0 at 10-21. The gap itself drifts
+  (34 bps at 10 days, t 2.0), which is plain post-news drift. Placebo as predicted: on quiet days the day session reverses (-8.8 bps, t -2.4).
+- **F (trade that quiet-day reversal): real gross, too expensive, not new.** Gross 0.53, net -0.09; in stressed markets 0.67 / 0.28. Alpha t negative:
+  the 1-week and 1-month reversal factors span it (R2 0.6-0.7).
+- **G (attention gaps fade): noise.** Picked from ~60 diagnostic coefficients; gross 0.25, net -0.14.

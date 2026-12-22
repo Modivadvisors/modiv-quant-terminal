@@ -69,3 +69,32 @@ Prior: each book's yearly Sharpe ~ N(s0, tau^2), independent, s0 = 0.11 (Chen & 
 tau^2 by empirical Bayes from the training window itself: tau^2 = max(Var(t)-1, 0.09)/years. Posterior m, V; then
 maximise the ROBUST NET SHARPE  a(u)/sqrt(u'(Sigma+V)u),  a(u) = u'm - ||u||_T - delta ||u||_V  (delta = 1). Along any ray the optimal size is
 a/(gamma u'Sigma u), so direction does not depend on risk aversion; if max a <= 0 the model holds nothing.
+
+## 3. Results log
+
+**Run 1 (old panel, since rebuilt; 5 trials).** costcone-main: net -0.40, gross 0.21, 2x cost -1.01, alpha t -0.9, breakeven 3.7 bps.
+The model's own forecast of its robust net Sharpe fell from 2.4 (2018) to 0.5 (2023) and realised was negative: it overstates what it knows.
+Equal-weight prior-sign blend, gross/net: no ageing 0.90/-4.39, 5d half-life 0.72/-0.30, 21d 0.42/-0.02, 63d 0.17/-0.09 (alpha t all < 0).
+Everything below uses the rebuilt panel (clean `px`, duplicate tickers removed, bad spin-off days masked).
+
+**Run 2 (clean panel): same picture.** costcone-main net -0.36 / gross 0.25 / 2x -0.97 / alpha t -0.7 / halves -0.14, -0.68.
+Benchmarks gross/net: hl0 0.93/-4.36, hl5 0.75/-0.27, hl21 0.43/-0.01, hl63 0.17/-0.10.
+
+**Why it fails (diagnostic, 124 books looked at, logged as one row with looks=124).**
+Dispersion of true value across signals, Var(t) out of sample: 2.14 (no ageing), 1.24 (5d), 0.67 (21d), 0.36 (63d); 1.0 = luck alone.
+Rank persistence of signal Sharpes, before 2018-07 vs after: +0.22, +0.27, -0.12, -0.29.
+* Slow books (which costs force on us) have NO detectable differences in value. The cone learner put 62% of its weight on 63d kernels, i.e. exactly
+  where there is nothing to learn, and fitted luck. This is the main result of the exercise.
+* Fast books do have real value, all of ONE kind: liquidity provision (intra1, cvwap1, cvwap5, clv5, rev1, rev5: gross 0.9-1.2 after 2018), but
+  earn only 0.1-0.3 of their own trading cost. Best ratio: momentum family (gross 2.6-3.3x cost at 21d) but Sharpe 0.2-0.3 net and known.
+* Levy area: gross -0.16 (21d), -0.43 (63d): sign prediction of 2.5 refuted, no edge.
+
+## 4. Idea 2 (written before testing): hurdle reversal, abstention per event
+Mechanism: someone who must trade a stock today moves it away from its factor-implied value; the payer accepts the loss for immediacy.
+Linear books average over thousands of 0.5-1 sigma moves that pay ~1 bp. Cost is fixed per trade while payoff grows with the size of the
+dislocation, the scarcity of risk capital (market vol, cross-sectional dispersion) and falls with news (abnormal volume). So
+    e_i,t = sigma_i * x_i,t' beta ,  x = {reversal scores} x {1, |size|, volume shock, vol state, dispersion, illiquidity},
+beta = walk-forward ridge on the 10-day open-to-open factor-residual return stream; enter only if |e_i| > h * round-trip cost (h=1), hold until e
+changes sign or 10 days pass without a new trigger. New entries stop at gross 1. Hedge with SPY to dollar neutral.
+Predictions: trades cluster in stress; payoff per trade > cost; higher h = fewer, better trades; interaction with volume shock NEGATIVE (news does
+not revert); shuffled targets -> almost no trades. Danger: extreme losers are where bad news and delisting sit.

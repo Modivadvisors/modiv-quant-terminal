@@ -1,4 +1,5 @@
 """Point-in-time daily features (all oriented so that the PRIOR says higher = better). Everything on row t uses data <= close of t."""
+import warnings; warnings.filterwarnings("ignore")
 import numpy as np, pandas as pd, numba as nb
 F=np.float32
 def roll(x,n,mp=None,how="mean"):
@@ -52,7 +53,7 @@ def build(d,k=10,step=21,start=None):
     x=np.where(np.isfinite(res),res,ret-np.nanmean(np.where(mask,ret,np.nan),1,keepdims=True)).astype(F); x=np.clip(x,-.5,.5)
     lv=np.log(np.where(v>0,v,np.nan)).astype(F); shock=lv-np.roll(roll(lv,63),1,0); shock[0]=np.nan
     ts=np.log(np.where(tr>0,v*vw/tr,np.nan)).astype(F); tss=ts-np.roll(roll(ts,63),1,0); tss[0]=np.nan
-    sig=roll(x,63,40,"std"); lc=np.log(np.where(c>0,c,np.nan)); lc=pd.DataFrame(lc).ffill(limit=5).to_numpy()
+    sig=roll(x,63,40,"std"); lc=np.log(d.px[cols].to_numpy())
     lag=lambda a,n:np.vstack([np.full((n,N),np.nan,F),a[:-n]])
     S=lambda a,n:roll(a,n,how="mean")
     f={}

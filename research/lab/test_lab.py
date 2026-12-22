@@ -67,6 +67,18 @@ def test_the_look_ahead_audit_catches_leaks():
     assert exam.check(Leaky, d) > 1e-3 and exam.check(SubtleLeak, d) > 1e-6
 
 
+class SparseLeak:
+    @staticmethod
+    def weights(d):  # trades one day in 40, using the next day's return
+        w = lab.neutral(d.close.shift(-1) / d.close, d.stocks, q=0.2)
+        w[np.arange(len(w)) % 40 != 0] = 0.0
+        return w
+
+
+def test_the_audit_also_catches_a_leak_on_rare_trading_days():
+    assert exam.check(SparseLeak, synth()) > 1e-3
+
+
 def test_exam_data_cannot_be_used_in_a_trial():
     with pytest.raises(PermissionError):
         lab.test("x", pd.DataFrame(), lab.Data("exam"), "me", "h")
