@@ -431,3 +431,13 @@ Format: **D-NNN (date): decision.** Reason.
   scheduled task; `agent/PLAYBOOK.md` says how work is split inside a task. An hourly check on the light
   tier must get a strong-tier second opinion before a discretionary `exit` or `add`. Nothing changes in
   the engine: research, the lab and the trade runs are Python and use no Claude model.
+- **D-051 (2026-12-22): a trading pause doesn't count as a test result (Kai; closes D-049).** A pause's P&L is
+  the first mark after it minus the last mark before it. That amount is taken out of every return: the daily
+  report, the checkpoint verdicts, the strategy reviews and risk officer, inverse-vol weights, VaR and drawdown,
+  and the dashboard's P&L. Benchmarks skip the same stretch. The account value always shows the real figure, and
+  the report states the amount left out. Two exceptions: the −3% daily and −7% weekly loss limits still read the
+  real account, because they are a safety brake; and closed round trips use real fill prices. Code:
+  `jobs/window.py` (`exclude_pause_pnl`), mirrored in `web/lib/panels.ts`; switch: `test_window.exclude_pause_pnl`.
+- **D-052 (2026-12-22): trading reopens for the holidays (Kai).** The pause, planned as Dec 19 – Jan 3, ends after
+  Dec 21; the first session back is Tue Dec 22. NYSE holidays and early closes still apply through the calendar.
+  Set in the DB (`settings.test_pauses`) and in `config.yaml`.

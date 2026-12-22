@@ -245,6 +245,11 @@ def test_live_test_window_gate(panel):
     db, w = MemoryDB(), World(panel)
     _seed_live(db, _baseline())
     cfg = _ctx(db, "2026-12-11 15:07").cfg
+    # the live setup (D-052): trading resumes Dec 22, and Dec 21 alone is skipped
+    assert not in_window(cfg, {}, pd.Timestamp("2026-12-21 15:07", tz="UTC"))
+    assert in_window(cfg, {}, pd.Timestamp("2026-12-22 15:07", tz="UTC"))
+    # the rest pins a longer pause so it doesn't depend on the current calendar
+    cfg = {**cfg, "test_window": {**cfg["test_window"], "pauses": [["2026-12-19", "2027-01-03"]]}}
     # continuous (D-033): Dec 14-18, then the holiday pause, then from Jan 4; never "finished" while open-ended
     sess = test_sessions(cfg, {})
     assert [d.day for d in sess[:6]] == [14, 15, 16, 17, 18, 4] and sess[5] == pd.Timestamp("2027-01-04")
@@ -557,6 +562,73 @@ def test_paused_day_reads_the_account_and_the_report_says_the_book_is_not_marked
     assert "last marked 2026-12-18, not today" in md_ and "Not marked today" in md_ and "today n/a" in md_
     _, live = build_daily_report(_ctx(db, "2026-12-18 22:13"))
     assert "mark_date" not in live and live["total_day"] is not None
+
+
+def _marks(db, scope, vals, alloc=None):
+    for ts, v in vals:
+        db.insert("equity_curve", {"ts": pd.Timestamp(ts, tz="UTC"), "scope": scope, "equity_usd": v, "equity_cad": v * 1.4,
+                                   "alloc_usd": alloc, "usdcad": 1.4})
+
+
+def _pause_db():
+    """Flat $100k; −$100 on Dec 18; −$2,000 over the pause; +$50 on Jan 4. The live strategy holds all of it."""
+    db = MemoryDB()
+    _seed(db, _baseline())
+    db.set_setting("test_pauses", [["2026-12-19", "2027-01-03"]])
+    sid = db.select("strategies")[0]["strategy_id"]
+    steps = [("2026-12-17 21:07", 0.0), ("2026-12-18 14:07", 0.0), ("2026-12-18 21:07", -100.0),
+             ("2027-01-04 14:07", -2100.0), ("2027-01-04 21:07", -2050.0)]
+    _marks(db, "total", [(t, 100_000 + v) for t, v in steps])
+    _marks(db, f"strategy:{sid}", steps, alloc=30_000.0)
+    for (t, _), spy in zip(steps, (100, 100, 101, 200, 202)):  # SPY doubles over the pause, +1% on each traded day
+        for sym in ("SPY", "EWC", "IEF"):
+            db.insert("market_snapshots", {"ts": pd.Timestamp(t, tz="UTC"), "symbol": sym, "last": float(spy)})
+    return db, sid
+
+
+def test_pause_pnl_is_left_out_of_every_test_result_but_stays_in_the_account_value(panel):
+    from jobs.common import forward_returns
+    from quant.reports.final import build_verdict
+
+    db, sid = _pause_db()
+    ctx = _ctx(db, "2027-01-04 22:13")
+    md_, m = build_daily_report(ctx)
+    assert m["total_equity"] == 97_950 and m["total_pause_usd"] == -2000
+    assert m["total_day_usd"] == pytest.approx(50) and m["total_since_start_usd"] == pytest.approx(-50)
+    assert m["strategies"][sid]["day"] == pytest.approx(50) and m["strategies"][sid]["pnl"] == pytest.approx(-50)
+    assert "$97,950.00" in md_ and "Trading pauses moved the account by −$2,000.00" in md_
+    r = forward_returns(db, ctx.cfg, sid)
+    assert list(r.round(6)) == [round(-100 / 30_000, 6), round(50 / 30_000, 6)]
+
+    sess = [pd.Timestamp(d) for d in ("2026-12-17", "2026-12-18", "2027-01-04")]
+    text, v = build_verdict(ctx, sess)
+    assert v["total_pnl"] == pytest.approx(-50) and v["account_usd"] == 97_950 and v["pause_usd"] == -2000
+    assert v["max_dd"] == pytest.approx(100 / 100_000)
+    assert v["benchmarks"]["SPY"] == pytest.approx(1.01 * 1.01 - 1)  # the doubling is skipped for benchmarks too
+    assert v["strategies"][0]["pnl"] == pytest.approx(-50) and "left out of every return" in text
+
+    # with the switch off, the pause counts again
+    ctx.cfg = {**ctx.cfg, "test_window": {**ctx.cfg["test_window"], "exclude_pause_pnl": False}}
+    _, off = build_daily_report(ctx)
+    assert off["total_day_usd"] == pytest.approx(-1950) and "total_pause_usd" not in off
+
+
+def test_loss_limits_still_see_the_real_account_after_a_pause(panel):
+    db, _ = _pause_db()
+    k = trade_run._kill_check(_ctx(db, "2027-01-04 14:07"), 90_000.0)
+    assert k.action == "halt_weekly" and k.week_return == pytest.approx(90_000 / 99_900 - 1)
+
+
+def test_exclude_pause_pnl_edge_cases():
+    from jobs.window import exclude_pause_pnl
+
+    gap = [(pd.Timestamp("2026-12-19"), pd.Timestamp("2027-01-03"))]
+    ts = pd.to_datetime(["2026-12-18 21:07", "2026-12-22 15:00", "2027-01-04 14:07"], utc=True)
+    df = exclude_pause_pnl(pd.DataFrame({"ts": ts, "equity_usd": [10.0, 14.0, 13.0]}), gap)
+    assert list(df["equity_usd"]) == [10, 10, 10] and list(df["pause_usd"]) == [0, 4, 3]
+    late = exclude_pause_pnl(pd.DataFrame({"ts": ts[2:], "equity_usd": [13.0]}), gap)  # started after the pause
+    assert list(late["equity_usd"]) == [13] and list(late["pause_usd"]) == [0]
+    assert exclude_pause_pnl(pd.DataFrame(), gap).empty
 
 
 def test_lab_run_records_trials_skips_seen_genomes_and_learns(panel):

@@ -156,12 +156,15 @@ def live_usdcad(ctx: Ctx, md=None) -> tuple[float, str]:
 def forward_returns(db: BaseDB, cfg: dict, sid: str) -> pd.Series:
     """A strategy's daily returns on live prices (shadow or capital), from its virtual-book equity rows:
     daily P&L change ÷ the capital it traded on (its allocation; shadow books trade a notional of
-    starting capital × max weight per strategy). Indexed by New York session date."""
+    starting capital × max weight per strategy). P&L from a trading pause is left out (D-051). Indexed by
+    New York session date."""
     rows = db.select("equity_curve", eq={"scope": f"strategy:{sid}"}, order="ts.asc",
                      columns="ts,equity_usd,alloc_usd")
     if not rows:
         return pd.Series(dtype=float)
-    df = pd.DataFrame(rows)
+    from jobs.window import exclude_pause_pnl, excluded_pauses
+
+    df = exclude_pause_pnl(pd.DataFrame(rows), excluded_pauses(cfg, db))
     df["d"] = pd.to_datetime(df["ts"], utc=True).dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
     daily = df.groupby("d").last()
     notional = cfg["capital"]["starting_usd"] * cfg["allocator"]["max_weight_per_strategy"]

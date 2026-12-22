@@ -264,5 +264,6 @@ test_window:                    # defaults only: the live values are in the DB `
   mode: continuous              # continuous (D-033) | fixed (stop after trading_days)
   end_date: null                # continuous: runs until this date is set (settings key `test_end_date`)
   pauses:                       # no trading inside these dates; positions are closed at the last session before
-    - ["2026-12-19", "2027-01-03"]
+    - ["2026-12-19", "2026-12-21"]   # was to Jan 3; Kai reopened holiday trading from Dec 22 (D-052)
+  exclude_pause_pnl: true       # D-051: gains/losses while paused don't count as test results (the account still shows them)
   checkpoint_weekday: 4         # weekly checkpoint verdict after Friday's close (and before every pause)

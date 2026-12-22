@@ -11,7 +11,10 @@ export default function MainPanel({ go }: { go: (s: Screen) => void }) {
   const { data: lm } = usePanel<any>("live-mark", undefined, { refresh: useLiveRefresh() });
   if (!d) return <Loading error={error} />;
   const equity = d.equityRun === null || d.equityRun === undefined ? d.equity : d.equityRun + (lm?.delta ?? d.equity - d.equityRun);
-  const pnlOf = (ref: number | null) => (equity !== null && ref ? { usd: equity - ref, pct: equity / ref - 1 } : null);
+  // P&L leaves trading pauses out (D-051): while one is running, the live move is pause P&L, not a result
+  const tested = d.inPause ? d.equityRun : equity;
+  const pauseUsd = (d.pauseUsd ?? 0) + (d.inPause && d.equityRun != null ? equity - d.equityRun : 0);
+  const pnlOf = (ref: number | null) => (tested !== null && ref ? { usd: tested - ref, pct: tested / ref - 1 } : null);
   const pnl = d.refs ? { today: pnlOf(d.refs.today), week: pnlOf(d.refs.week), total: pnlOf(d.refs.total) } : d.pnl;
   const markAt = lm?.asOf ?? d.liveAsOf;
   const markedLive = (lm?.marked ?? d.liveMarked) > 0;
@@ -43,6 +46,7 @@ export default function MainPanel({ go }: { go: (s: Screen) => void }) {
         <P k="P&L TODAY" p={pnl.today} />
         <P k="P&L WEEK" p={pnl.week} />
         <P k="P&L TOTAL" p={pnl.total} />
+        {(d.inPause || !!pauseUsd) && <Kv k="PAUSE MOVE (NOT COUNTED)" v={<span className={cls(pauseUsd)}>{sgnUsd(pauseUsd)}</span>} />}
       </Panel>
       <Panel title="EQUITY (ALPACA PAPER ACCOUNT) VS 70/30 SPY/EWC" right={<span><span style={{ color: "#ff9f1c" }}>■</span> BOOK <span style={{ color: "#e8e8e8" }}>■</span> BLEND <span style={{ color: "#4ea1ff" }}>■</span> SPY <span style={{ color: "#c77dff" }}>■</span> EWC</span>} style={{ gridColumn: "span 9" }}>
         {d.curve.length ? (

@@ -34,9 +34,12 @@ def _pct(x) -> str:
     return "n/a" if x is None or pd.isna(x) else f"{x:+.2%}"
 
 
-def _curve(db, scope: str) -> pd.DataFrame:
+def _curve(db, cfg, scope: str) -> pd.DataFrame:
+    """A scope's marks as test results: P&L from a trading pause is taken out (D-051) and kept in ``pause_usd``."""
+    from jobs.window import exclude_pause_pnl, excluded_pauses
+
     rows = db.select("equity_curve", eq={"scope": scope}, order="ts.asc")
-    df = pd.DataFrame(rows)
+    df = exclude_pause_pnl(pd.DataFrame(rows), excluded_pauses(cfg, db)) if rows else pd.DataFrame()
     if len(df):
         df["ts"] = pd.to_datetime(df["ts"], utc=True)
         df["d"] = df["ts"].dt.tz_convert(ET).dt.date
@@ -66,9 +69,9 @@ def tldr(hypothesis: str | None) -> tuple[str, str]:
     return what.strip(), first
 
 
-def strategy_pnl(db, sid: str, today) -> dict:
+def strategy_pnl(db, cfg, sid: str, today) -> dict:
     """Cumulative P&L (USD) of a strategy's virtual book, today's change, and the capital it trades on."""
-    df = _curve(db, f"strategy:{sid}")
+    df = _curve(db, cfg, f"strategy:{sid}")
     if df.empty:
         return {"pnl": None, "day": None, "alloc": None, "sessions": 0}
     pnl = float(df["equity_usd"].iloc[-1])
@@ -99,7 +102,7 @@ def _book(db, cfg, today, m) -> list[str]:
     scopes = (("total", "Total (USD)"), ("us", "US sleeve"), ("ca", "CA sleeve")) if tsx else \
         (("total", "Total (USD) = the Alpaca paper account"),)
     for scope, label in scopes:
-        df = _curve(db, scope)
+        df = _curve(db, cfg, scope)
         if df.empty:
             out.append(f"- {label}: no equity recorded yet")
             continue
@@ -112,12 +115,18 @@ def _book(db, cfg, today, m) -> list[str]:
         stale = df["d"].iloc[-1] if df["d"].iloc[-1] < today else None
         if stale:  # no mark today (e.g. a trading pause): "today" is unknown, not zero (D-049)
             day = None
-        m[f"{scope}_equity"], m[f"{scope}_day"], m[f"{scope}_since_start"] = last, day, since
+        pause = float(df["pause_usd"].iloc[-1])
+        value = last + pause  # the account's real value; the P&L figures beside it are test results
+        m[f"{scope}_equity"], m[f"{scope}_day"], m[f"{scope}_since_start"] = value, day, since
         if scope == "total":
             m["total_day_usd"], m["total_since_start_usd"] = None if stale else last - prev_eq, last - first
             if stale:
                 m["mark_date"] = stale.isoformat()
-        out.append(f"- {label}: {_fmt_usd(last)} | today {_pct(day)} | since start {_pct(since)}")
+        out.append(f"- {label}: {_fmt_usd(value)} | today {_pct(day)} | since start {_pct(since)}")
+        if pause:
+            m[f"{scope}_pause_usd"] = pause
+            out.append(f"- Trading pauses moved the account by {_sgn_usd(pause)}. That is in the value above but not in "
+                       "any P&L figure in this report: nothing was being traded, so it isn't a test result (D-051).")
         if stale:
             out.append(f"- **Not marked today:** this value is from {stale:%a %b %d}, and so is every P&L figure below. "
                        "Anything still held has moved since.")
@@ -146,7 +155,7 @@ def _strategies(db, cfg, today, status, strat, m) -> tuple[list[str], list[dict]
     rows = []
     for s in seated:
         sid, info = s["strategy_id"], strat.get(s["strategy_id"], {})
-        p = strategy_pnl(db, sid, today)
+        p = strategy_pnl(db, cfg, sid, today)
         met = info.get("metrics") or {}
         stage = {"live": "LIVE", "probation": f"PROBATION ({pcap:.0%} weight)", "shadow": "SHADOW ($0, simulated)"}[s["status"]]
         base = p["alloc"] if s["status"] != "shadow" and p["alloc"] else notional
@@ -253,7 +262,7 @@ def _council(db, cfg, today, m) -> list[str]:
         rows = db.select("council_pitches")
     except Exception:  # noqa: BLE001
         return []
-    p = strategy_pnl(db, "council", today)
+    p = strategy_pnl(db, cfg, "council", today)
     if m.get("mark_date"):  # the book wasn't marked today, so today's change is unknown
         p["day"] = None
     active = [r for r in rows if r["status"] in ("approved", "open", "closing")]
@@ -427,7 +436,9 @@ def build_daily_report(ctx, res=None, changes=None) -> tuple[str, dict]:
     if "total_equity" in m:
         asof = f" (last marked {m['mark_date']}, not today)" if m.get("mark_date") else ""
         tl.append(f"- Book {_fmt_usd(m['total_equity'])}{asof}: today {_sgn_usd(m.get('total_day_usd'))} ({_pct(m.get('total_day'))}), "
-                  f"since start {_sgn_usd(m.get('total_since_start_usd'))} ({_pct(m.get('total_since_start'))}).")
+                  f"since start {_sgn_usd(m.get('total_since_start_usd'))} ({_pct(m.get('total_since_start'))})"
+                  + (f"; trading pauses added {_sgn_usd(m['total_pause_usd'])}, not counted as a result."
+                     if m.get("total_pause_usd") else "."))
     tl.append(f"- Trades: {m['orders']} real (paper) orders, {m['fills']} fills; {m['shadow_trades']} simulated shadow trades.")
     n_cap = sum(r["status"] in ("live", "probation") for r in rows)
     tl.append(f"- Strategies: {n_cap} holding capital, {sum(r['status'] == 'shadow' for r in rows)} in shadow.")

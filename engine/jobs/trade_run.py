@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from jobs.common import Ctx, finish, heartbeat, live_usdcad, make_ctx, settings
+from jobs.window import exclude_pause_pnl, excluded_pauses
 from quant.allocator.allocator import book_targets, strategy_weights
 from quant.allocator.lifecycle import CAPITAL, StrategyState, risk_check, stage_returns
 from quant.backtest.costs import build_cost_model
@@ -475,7 +476,7 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
 
     # 10. allocator + risk -------------------------------------------------------------------------
     live = [k for k in live_ids if k in strategies and sig.get(k) is not None]
-    vols = {k: _strategy_returns(db, specs[k], k) for k in live}
+    vols = {k: _strategy_returns(db, cfg, specs[k], k) for k in live}
     sw = strategy_weights(vols, cfg["allocator"], regime)
     pc = cfg["pipeline"]["probation_capital"]
     sw = {k: w * (pc if k in probation else 1.0) for k, w in sw.items()}
@@ -677,11 +678,11 @@ def _bt_corr_ok(db, sid: str, holders: list[str], lim: float) -> bool:
     return True
 
 
-def _strategy_returns(db, spec_row: dict, sid: str) -> pd.Series:
+def _strategy_returns(db, cfg: dict, spec_row: dict, sid: str) -> pd.Series:
     """Daily returns for inverse-vol weighting: live P&L once there are ≥10 days, else OOS backtest vol."""
     rows = db.select("equity_curve", eq={"scope": f"strategy:{sid}"}, order="ts.asc")
     if len(rows) >= 10:
-        df = pd.DataFrame(rows)
+        df = exclude_pause_pnl(pd.DataFrame(rows), excluded_pauses(cfg, db))
         df["d"] = pd.to_datetime(df["ts"]).dt.date
         daily = df.groupby("d").last()
         alloc = daily["alloc_usd"].replace(0, np.nan)
@@ -715,6 +716,8 @@ def risk_officer(ctx: Ctx, ids: list[str], specs: dict, status: dict) -> list[st
 
 
 def _kill_check(ctx: Ctx, total: float):
+    """Loss limits. These read the real account value, pauses included: they are a safety brake, not a
+    test result, so D-051 doesn't touch them."""
     rows = ctx.db.select("equity_curve", eq={"scope": "total"}, order="ts.asc")
     now = ctx.now
     if not rows:
@@ -1077,6 +1080,7 @@ def write_risk(ctx, total, us_pos, state, prices, usdcad, md, us_eq) -> None:
     df = pd.DataFrame(rows)
     r = pd.Series(dtype=float)
     if len(df):
+        df = exclude_pause_pnl(df, excluded_pauses(cfg, db))
         df["ts"] = pd.to_datetime(df["ts"], utc=True)
         daily = df.set_index("ts")["equity_usd"].resample("1D").last().dropna()
         r = daily.pct_change().dropna()

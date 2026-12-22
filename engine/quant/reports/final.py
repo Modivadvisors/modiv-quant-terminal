@@ -70,6 +70,14 @@ def _px_at(snap: pd.DataFrame, sym: str, when: pd.Timestamp, after: bool) -> tup
     return float(r["last"]), r["ts"]
 
 
+def _spans(tot: pd.DataFrame, gaps: list) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """(first mark, last mark) of each stretch of trading between the pauses."""
+    day = tot["ts"].dt.tz_convert(ET).dt.tz_localize(None).dt.normalize()
+    live = ~sum(((day >= a) & (day <= b) for a, b in gaps), pd.Series(False, index=tot.index)).astype(bool)
+    stretch = sum(((day > b).astype(int) for _, b in gaps), pd.Series(0, index=tot.index))
+    return [(g["ts"].iloc[0], g["ts"].iloc[-1]) for _, g in tot[live].groupby(stretch[live])]
+
+
 def replay_round_trips(fills: pd.DataFrame, usdcad: float) -> pd.DataFrame:
     """Average-cost replay per (broker, symbol): each sell realises qty × (price − avg cost). USD."""
     out = []
@@ -92,6 +100,8 @@ def replay_round_trips(fills: pd.DataFrame, usdcad: float) -> pd.DataFrame:
 
 # ------------------------------------------------------------------------------------------------ report
 def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VERDICT") -> tuple[str, dict]:
+    from jobs.window import exclude_pause_pnl, excluded_pauses
+
     db, cfg = ctx.db, ctx.cfg
     start, end = _window(ctx, sess)
     cap = float(cfg["capital"]["starting_usd"])
@@ -105,8 +115,10 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
     eq = eq[(eq["ts"] >= start) & (eq["ts"] <= end)] if len(eq) else eq
     usdcad = float(eq["usdcad"].dropna().iloc[-1]) if len(eq) and eq["usdcad"].notna().any() else 1.38
 
-    def scope(name: str) -> pd.DataFrame:
-        return eq[eq["scope"] == name].sort_values("ts") if len(eq) else eq
+    gaps = excluded_pauses(cfg, db)
+
+    def scope(name: str) -> pd.DataFrame:  # marks as test results: pause P&L is taken out (D-051)
+        return exclude_pause_pnl(eq[eq["scope"] == name].sort_values("ts"), gaps) if len(eq) else eq
 
     tot = scope("total")
     if tot.empty:
@@ -129,17 +141,27 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
     L += [f"| {lab} | {_usd(a)} | {_usd(b)} | {_usd(b - a)} | {_pct(b / a - 1)} |" for lab, a, b in rows]
     L += ["", "The total starts from the $100,000 paper deposit. On Dec 11 it included a simulated TSX sleeve and its "
           "FX cost; from Dec 12 (D-045) the book is exactly the Alpaca paper account.", ""]
+    pause_usd = float(tot["pause_usd"].iloc[-1])
+    if pause_usd:
+        m["pause_usd"], m["account_usd"] = pause_usd, float(tot["equity_usd"].iloc[-1]) + pause_usd
+        L += [f"Trading pauses moved the account by {_usd(pause_usd)}, so it actually holds {_usd(m['account_usd'])}. "
+              "Nothing was being traded then, so that move is left out of every return here and out of the benchmarks "
+              "(D-051). Closed round trips below still use real fill prices, so a position held through a pause "
+              "includes it.", ""]
 
     snap = _frame(db.select("market_snapshots", gte={"ts": start}, order="ts.asc"))
     snap = snap[snap["ts"] <= end] if len(snap) else snap
     bench = {}
     if len(snap):
-        t0, t1 = tot["ts"].iloc[0], tot["ts"].iloc[-1]
+        spans = _spans(tot, gaps)  # the same trading stretches as the book, so pauses are skipped here too
         for sym in ("SPY", "EWC", "IEF"):  # EWC: MSCI Canada on NYSE Arca, in USD (was XIU.TO before D-045)
-            a, _ = _px_at(snap, sym, t0, after=True)
-            b, _ = _px_at(snap, sym, t1, after=False)
-            if a and b:
-                bench[sym] = b / a - 1
+            growth = 1.0
+            for t0, t1 in spans:
+                a, _ = _px_at(snap, sym, t0, after=True)
+                b, _ = _px_at(snap, sym, t1, after=False)
+                growth = growth * b / a if a and b else float("nan")
+            if np.isfinite(growth):
+                bench[sym] = growth - 1
         if "SPY" in bench and "EWC" in bench:
             bench["70/30 SPY/EWC"] = 0.7 * bench["SPY"] + 0.3 * bench["EWC"]
         if "SPY" in bench and "IEF" in bench:

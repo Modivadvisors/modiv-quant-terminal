@@ -3,7 +3,7 @@
 A systematic **paper-trading** research engine for US and Canadian (TSX) equities, with a
 terminal-style dashboard. It starts with $100,000 USD of paper capital, runs a Day 0 research pass
 (backtests plus engine-generated strategy variants under strict validation), then paper-trades
-continuously, with a holiday pause, and writes a statistically honest checkpoint verdict every week.
+continuously and writes a statistically honest checkpoint verdict every week.
 
 It runs as four deterministic roles (no LLM anywhere; see D-033):
 

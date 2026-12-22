@@ -8,8 +8,8 @@ section before working on a component. Log any deviation from the spec in `DECIS
   interview portfolio piece. Every number must be explainable; every trade carries a written reason.
 - **$100,000 USD** paper book (changed from the spec's $10k, see D-003), **entirely in the Alpaca paper account**:
   the book is the Alpaca account (D-045). Only what Alpaca can trade; Canada through its NYSE/Nasdaq listings, in USD.
-- Day 0 research picks strategies; then a **continuous** paper test (Dec 11 onward, holiday pause
-  Dec 19 – Jan 3, flat before it) with template checkpoint verdicts every week (D-033).
+- Day 0 research picks strategies; then a **continuous** paper test (Dec 11 onward; paused
+  Dec 19–21 only, D-052) with template checkpoint verdicts every week (D-033).
 - A separate project from AXIOM. Never touch AXIOM.
 - **Pure quant for every systematic strategy**: no LLM in their signals, sizing or the template report.
   Statistical ML (LightGBM) only when validated walk-forward like everything else.
@@ -145,7 +145,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
 
 ## Timeline (2026)
 - Dec 10 build + Day 0 research · **live from Fri Dec 11** (moved up from Dec 14 at Kai's request, D-034)
-  · Dec 18 = triple-witching, checkpoint 1, flat at the close · pause Dec 19 – Jan 3 · resume Jan 4,
+  · Dec 18 = triple-witching, checkpoint 1, flat at the close · paused Dec 19–21 · trading again from Dec 22 (D-052),
   weekly checkpoints, open-ended.
 
 ## Working style

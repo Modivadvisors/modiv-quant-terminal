@@ -101,6 +101,29 @@ function asOf(rows: Row[], t: number, key: string): number | null {
   return v;
 }
 
+/** The pauses whose P&L is left out of test results (D-051); same rule as the engine's jobs/window.py. */
+function excludedPauses(st: Record<string, any>): [string, string][] {
+  const tw = cfgOf(st).config.test_window ?? {};
+  return tw.exclude_pause_pnl === false ? [] : st.test_pauses ?? tw.pauses ?? [];
+}
+
+/** Take each pause's P&L (first mark after it − last mark before it) out of every later mark. Rows sorted by
+ *  ts asc. Adds pause_usd, the running total taken out, so equity_usd + pause_usd is the recorded value. */
+function excludePausePnl(rows: Row[], pauses: [string, string][]): Row[] {
+  const out = rows.map((r) => ({ ...r, pause_usd: 0 })) as Row[];
+  for (const [a, b] of pauses) {
+    let before: number | null = null, gap: number | null = null;
+    rows.forEach((r, i) => {
+      const day = etDate(new Date(r.ts)), v = Number(r.equity_usd);
+      if (day < a) before = v;
+      else if (before === null) return; // nothing was held going into this pause
+      else if (day <= b) out[i].pause_usd += v - before;
+      else out[i].pause_usd += gap ??= v - before;
+    });
+  }
+  return out.map((r) => ({ ...r, equity_usd: Number(r.equity_usd) - r.pause_usd }));
+}
+
 function dailyLast(rows: Row[], key: string): { day: string; v: number }[] {
   const m = new Map<string, number>();
   for (const r of rows) {
@@ -203,15 +226,25 @@ export async function main() {
     const k = new Date(r.ts).toISOString();
     byTs.set(k, { ...(byTs.get(k) || {}), [r.symbol]: Number(r.last) });
   }
+  const gaps = excludedPauses(st);
+  const eqTest = excludePausePnl(eq, gaps); // the book as a test result: pauses contribute nothing (D-051)
   const curve: { t: number; eq: number; bench: number | null; spy: number | null; ewc: number | null }[] = [];
-  let base: { eq: number; spy: number; ewc: number } | null = null;
-  for (const r of eq) {
+  type Px = { spy: number; ewc: number };
+  let base = null as (Px & { eq: number }) | null;
+  let stretch = 0, prevPx = null as Px | null;
+  for (const r of eqTest) {
     const k = new Date(r.ts).toISOString();
     const b = byTs.get(k);
+    const s = gaps.filter(([, end]) => etDate(new Date(r.ts)) > end).length;
     const e = Number(r.equity_usd);
     let bench = null, spy = null, ewc = null;
     if (b?.SPY && b?.EWC) {
       if (!base) base = { eq: e, spy: b.SPY, ewc: b.EWC };
+      else if (s !== stretch && prevPx) { // first price after a pause: carry on from where the benchmark stopped
+        base = { eq: base.eq, spy: base.spy * (b.SPY / prevPx.spy), ewc: base.ewc * (b.EWC / prevPx.ewc) };
+      }
+      stretch = s;
+      prevPx = { spy: b.SPY, ewc: b.EWC };
       spy = base.eq * (b.SPY / base.spy);
       ewc = base.eq * (b.EWC / base.ewc);
       bench = base.eq * (0.7 * (b.SPY / base.spy) + 0.3 * (b.EWC / base.ewc));
@@ -221,14 +254,21 @@ export async function main() {
   const lm = await liveMark();
   const runLast = eq.length ? Number(eq[eq.length - 1].equity_usd) : null;
   const last = runLast === null ? null : runLast + lm.delta; // live re-mark of the last run's book
-  const dayOpen = asOf(eq, etMidnightUtc(now) - 1, "equity_usd");
-  const weekOpen = asOf(eq, weekStartUtc(now) - 1, "equity_usd");
-  const pnl = (ref: number | null) => (last !== null && ref ? { usd: last - ref, pct: last / ref - 1 } : null);
+  // P&L is a test result, so pauses are left out: each reference is lifted by the pause P&L booked since, and
+  // while a pause is running the last run's mark is used instead of the live one (the live move is pause P&L)
+  const pauseUsd = eqTest.length ? Number(eqTest[eqTest.length - 1].pause_usd) : 0;
+  const inPause = gaps.some(([a, b]) => today >= a && today <= b);
+  const lift = (v: number | null) => (v === null ? null : v + pauseUsd);
+  const dayOpen = lift(asOf(eqTest, etMidnightUtc(now) - 1, "equity_usd"));
+  const weekOpen = lift(asOf(eqTest, weekStartUtc(now) - 1, "equity_usd"));
+  const totalRef = startingUsd + pauseUsd;
+  const testLast = inPause ? runLast : last;
+  const pnl = (ref: number | null) => (testLast !== null && ref ? { usd: testLast - ref, pct: testLast / ref - 1 } : null);
 
   // live strategies, today's P&L = change in the virtual book's value since the ET day start
   const live = await Promise.all(
     liveSt.map(async (s) => {
-      const rows = await q("equity_curve", { eq: { scope: `strategy:${s.strategy_id}` }, gte: { ts: since }, order: "ts.asc", limit: 5000 });
+      const rows = excludePausePnl(await q("equity_curve", { eq: { scope: `strategy:${s.strategy_id}` }, gte: { ts: since }, order: "ts.asc", limit: 5000 }), gaps);
       const v = rows.length ? Number(rows[rows.length - 1].equity_usd) : null;
       const open = asOf(rows, etMidnightUtc(now) - 1, "equity_usd") ?? 0;
       const meta = (await q("strategies", { eq: { strategy_id: s.strategy_id }, select: "strategy_id,name,family" }))[0] || {};
@@ -252,7 +292,8 @@ export async function main() {
   return {
     day: done, days: tw.mode === "fixed" ? nDays : null, sessions: tw.mode === "fixed" ? sess : sess.slice(0, 1), window, startingUsd,
     equity: last, equityRun: runLast, liveAsOf: lm.asOf, liveMarked: lm.marked, livePositions: lm.positions,
-    refs: { today: dayOpen, week: weekOpen, total: startingUsd }, pnl: { today: pnl(dayOpen), week: pnl(weekOpen), total: pnl(startingUsd) },
+    refs: { today: dayOpen, week: weekOpen, total: totalRef }, pnl: { today: pnl(dayOpen), week: pnl(weekOpen), total: pnl(totalRef) },
+    pauseUsd, inPause,
     sleeves: { us: us[0] ? num(us[0].equity_usd) : null, ca: ca[0] ? num(ca[0].equity_usd) : null, caCad: ca[0] ? num(ca[0].equity_cad) : null, usdcad: us[0] ? num(us[0].usdcad) : null },
     regime: regime[0] ? { label: regime[0].label, ts: regime[0].ts, components: regime[0].components } : null,
     curve, live, alerts: alerts.map((a) => ({ ts: a.ts, level: a.level, category: a.category, message: a.message })), trades,
@@ -443,11 +484,12 @@ export async function trd() {
 
 // ---------------------------------------------------------------------------------------------- STRAT
 async function liveStats(sid: string, bt: Row | undefined, notional?: number) {
-  const rows = await q("equity_curve", { eq: { scope: `strategy:${sid}` }, order: "ts.asc", limit: 10000 });
+  const st = await settings();
+  const rows = excludePausePnl(await q("equity_curve", { eq: { scope: `strategy:${sid}` }, order: "ts.asc", limit: 10000 }), excludedPauses(st));
   // daily forward return = Δ(virtual book value) / capital allocated at the previous day's last run; shadow
   // books (no allocation) use the notional they trade: starting capital × max weight (engine forward_returns)
   if (notional === undefined) {
-    const { config } = cfgOf(await settings());
+    const { config } = cfgOf(st);
     notional = (config.capital?.starting_usd ?? 100_000) * (config.allocator?.max_weight_per_strategy ?? 0.3);
   }
   const d = dailyLast(rows, "equity_usd");
@@ -556,12 +598,13 @@ export async function bt() {
 export async function risk() {
   const st = await settings();
   const { config } = cfgOf(st);
-  const [rm, eq, liveSt, acct] = await Promise.all([
+  const [rm, eqRaw, liveSt, acct] = await Promise.all([
     q("risk_metrics", { order: "ts.desc", limit: 1 }),
     q("equity_curve", { eq: { scope: "total" }, order: "ts.asc", limit: 20000, select: "ts,equity_usd" }),
     q("strategy_status", { inList: { status: ["live", "probation"] } }),
     q("events_log", { eq: { category: "account" }, order: "ts.desc", limit: 1 }),
   ]);
+  const eq = excludePausePnl(eqRaw, excludedPauses(st)); // risk of the book while it trades (D-051)
   // drawdown of the consolidated book (every run): equity / running peak − 1
   let peak = 0;
   const dd = eq.map((r) => {

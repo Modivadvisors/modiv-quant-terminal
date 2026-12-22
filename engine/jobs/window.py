@@ -47,6 +47,39 @@ def pauses(cfg: dict, st: dict) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
     return [(pd.Timestamp(a), pd.Timestamp(b)) for a, b in raw]
 
 
+def excluded_pauses(cfg: dict, db) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """The pauses whose P&L is left out of test results (D-051): all of them, or none when switched off."""
+    if not _cfgw(cfg).get("exclude_pause_pnl", True):
+        return []
+    return pauses(cfg, {"test_pauses": db.get_setting("test_pauses")})
+
+
+def exclude_pause_pnl(df: pd.DataFrame, windows: list, col: str = "equity_usd") -> pd.DataFrame:
+    """Take what happened during each pause out of a marked series (columns ``ts`` and ``col``, oldest first).
+
+    A pause's P&L is the first mark after it minus the last mark before it. That amount is subtracted from
+    every later mark, so the pause contributes zero and the resume day starts from its own first mark.
+    Marks inside a pause (none are written today) are held at the last one before it. Adds ``pause_usd``,
+    the running total taken out, so ``col + pause_usd`` is always the recorded value."""
+    df = df.copy()
+    df["pause_usd"] = 0.0
+    if df.empty or not windows:
+        return df
+    raw = pd.to_numeric(df[col]).astype(float)
+    day = pd.to_datetime(df["ts"], utc=True).dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
+    out = pd.Series(0.0, index=df.index)
+    for a, b in sorted(windows):
+        before, during, after = day < a, (day >= a) & (day <= b), day > b
+        if not before.any():
+            continue  # nothing was held going into this pause
+        last = raw[before].iloc[-1]
+        out[during] += raw[during] - last
+        if after.any():
+            out[after] += raw[after].iloc[0] - last
+    df["pause_usd"], df[col] = out, raw - out
+    return df
+
+
 def paused(cfg: dict, st: dict, day: pd.Timestamp) -> bool:
     d = pd.Timestamp(day).normalize()
     return any(a <= d <= b for a, b in pauses(cfg, st))
