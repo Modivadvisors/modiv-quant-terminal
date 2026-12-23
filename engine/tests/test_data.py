@@ -102,3 +102,80 @@ def test_symbol_added_after_the_cache_was_built_gets_its_full_history(cfg, tmp_p
     n = len(asked)
     panel.build_daily_panel([*old, {"symbol": "CM", "yahoo": "CM", "market": "US"}], cfg, cache=cache)
     assert len(asked) == n + 1  # healed: back to one small refresh
+
+
+def _fake_yahoo(monkeypatch, state):
+    """Yahoo stand-in: 100.0 raw every day; ``state`` sets the adjustment before ``ex`` and the dropped dates."""
+    from quant.data import panel
+
+    days = pd.bdate_range(end=pd.Timestamp.now().normalize(), periods=400)
+    asked = []
+
+    def download(tickers, start, end=None):
+        asked.append((sorted(tickers), start))
+        idx = days[(days >= pd.Timestamp(start)) & ~days.isin(state.get("dropped", []))]
+        out = {f: pd.DataFrame(100.0, index=idx, columns=sorted(tickers)) for f in panel.yahoo.FIELDS}
+        for f in ("open", "high", "low", "close"):
+            if "ex" in state and "SPY" in out[f]:
+                out[f].loc[out[f].index < state["ex"], "SPY"] *= 0.98
+        return out
+
+    monkeypatch.setattr(panel.yahoo, "download_daily", download)
+    monkeypatch.setattr(panel, "fred_series", lambda *a, **k: pd.Series(dtype=float))
+    monkeypatch.setattr(panel, "boc_series", lambda *a, **k: pd.DataFrame())
+    return panel, days, asked
+
+
+UNI = [{"symbol": s, "yahoo": s, "market": "US"} for s in ("AAPL", "SPY")]
+
+
+def test_a_dividend_rescales_the_whole_cached_history(cfg, tmp_path, monkeypatch):
+    """D-065: only the last days were refreshed, so older closes stayed too high after every ex-dividend date and
+    SPY read as below its 200-day average when it was above."""
+    state = {}
+    panel, days, asked = _fake_yahoo(monkeypatch, state)
+    cache = ParquetCache(tmp_path)
+    panel.build_daily_panel(UNI, cfg, cache=cache)
+    state["ex"] = days[-2]
+    md = panel.build_daily_panel(UNI, cfg, cache=cache)
+    assert (md.close["SPY"].iloc[:-2] == 98.0).all() and (md.close["SPY"].iloc[-2:] == 100.0).all()
+    assert (md.close["AAPL"] == 100.0).all() and (md.close_raw["SPY"] == 100.0).all()
+    assert asked[-1] == (["SPY"], cfg["data"]["history_start"])  # only the ticker that moved
+    n = len(asked)
+    panel.build_daily_panel(UNI, cfg, cache=cache)
+    assert len(asked) == n + 1  # healed: back to one small refresh
+
+
+def test_an_old_cache_without_a_full_download_marker_reloads_once(cfg, tmp_path, monkeypatch):
+    """The nightly save made the cache look fresh for ever, so the 30-day full reload never ran (D-065)."""
+    state = {}
+    panel, days, asked = _fake_yahoo(monkeypatch, state)
+    cache = ParquetCache(tmp_path)
+    panel.build_daily_panel(UNI, cfg, cache=cache)
+    for _, p in cache.versions("daily_full"):
+        p.unlink()
+    state.update(ex=days[-30], dropped=[days[-40], days[-2]])  # Yahoo also lost one bar on each side of the ex-date
+    md = panel.build_daily_panel(UNI, cfg, cache=cache)
+    assert asked[-1][1] == cfg["data"]["history_start"] and len(md.close) == len(days)
+    assert md.close.loc[days[-40], "SPY"] == 98.0 and md.close.loc[days[-2], "SPY"] == 100.0
+    assert (md.close["SPY"].iloc[:-30] == 98.0).all() and (md.close["SPY"].iloc[-30:] == 100.0).all()
+    panel.build_daily_panel(UNI, cfg, cache=cache)
+    assert asked[-1][1] != cfg["data"]["history_start"]
+
+
+def test_a_partial_full_download_keeps_the_cache_and_is_retried(cfg, tmp_path, monkeypatch):
+    panel, days, asked = _fake_yahoo(monkeypatch, {})
+    cache = ParquetCache(tmp_path)
+    panel.build_daily_panel(UNI, cfg, cache=cache)
+    for _, p in cache.versions("daily_full"):
+        p.unlink()
+    good = panel.yahoo.download_daily
+
+    def partial(tickers, start, end=None):
+        out = good(tickers, start, end)
+        return {f: df.assign(AAPL=np.nan) for f, df in out.items()}
+
+    monkeypatch.setattr(panel.yahoo, "download_daily", partial)
+    md = panel.build_daily_panel(UNI, cfg, cache=cache)
+    assert (md.close["AAPL"] == 100.0).all()
+    assert not cache.versions("daily_full")

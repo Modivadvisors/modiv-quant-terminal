@@ -102,6 +102,33 @@ def _short_history(frames: dict[str, pd.DataFrame], tickers: list[str], min_rows
     return [t for t in tickers if n[t] < min_rows]
 
 
+def _readjusted(old: dict[str, pd.DataFrame], new: dict[str, pd.DataFrame], tol: float = 1e-5) -> list[str]:
+    """Tickers whose adjusted close changed on the first date both downloads have: a dividend or split since
+    the cache was built rescaled their history, so the cached rows before ``new`` are on the old scale."""
+    out = []
+    for t in new["close"].columns.intersection(old["close"].columns):
+        both = pd.concat([old["close"][t], new["close"][t]], axis=1, keys=["old", "new"]).dropna()
+        if len(both) and abs(both["new"].iloc[0] / both["old"].iloc[0] - 1) > tol:
+            out.append(t)
+    return out
+
+
+def _reload(old: dict[str, pd.DataFrame], full: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Replace history with a full download, keeping cached bars Yahoo no longer returns (it dropped the
+    Dec 22, 2026 bar a day later). Kept bars move to the new price scale using the next date both have."""
+    out = {}
+    for f in yahoo.FIELDS:
+        o, n = old.get(f), full[f]
+        if f != "volume" and o is not None and not o.empty and not n.empty:
+            ratio = n.div(o.reindex(columns=n.columns)).replace([np.inf, -np.inf], np.nan)
+            ratio = ratio.reindex(o.index.union(n.index)).bfill().ffill().fillna(1.0)
+            o = o.copy()
+            for t in n.columns.intersection(o.columns):
+                o[t] = o[t] * ratio[t].reindex(o.index)
+        out[f] = _merge(o, n)
+    return out
+
+
 def build_daily_panel(
     universe: list[dict],
     cfg: dict,
@@ -113,8 +140,9 @@ def build_daily_panel(
 ) -> MarketData:
     """Load cached history and incrementally refresh it.
 
-    Dividend/split adjustments change history, so if the cache is older than
-    ``full_reload_days`` (or doesn't exist) the full history is re-downloaded.
+    Dividend/split adjustments change history. A ticker whose adjusted prices moved gets its full history
+    again, and everything is re-downloaded when the last *full* download (the ``daily_full`` marker) is
+    missing or older than ``full_reload_days`` (D-065).
     """
     cache = cache or ParquetCache()
     start = cfg["data"]["history_start"]
@@ -124,17 +152,19 @@ def build_daily_panel(
     tickers = yahoo_ids + AUX_SYMBOLS
 
     frames: dict[str, pd.DataFrame] = {}
-    cached_day = None
     for f in yahoo.FIELDS:
-        df, day = cache.load_latest(f"daily_{f}")
-        frames[f] = df
-        cached_day = day
-    stale_cache = cached_day is None or (
-        pd.Timestamp.now().normalize() - pd.Timestamp(cached_day)).days > full_reload_days
+        frames[f], _ = cache.load_latest(f"daily_{f}")
+    _, full_day = cache.load_latest("daily_full")  # the day of the last full download, not of the last save
+    stale_cache = full_day is None or (
+        pd.Timestamp.now().normalize() - pd.Timestamp(full_day)).days > full_reload_days
     if refresh:
         if stale_cache or any(v is None for v in frames.values()):
             new = yahoo.download_daily(tickers, start=start)
-            frames = new
+            frames = _reload(frames, new)
+            got = int(new["close"].notna().any().sum())
+            if got >= 0.95 * len(set(tickers)):  # a partial answer is retried at the next run
+                cache.save("daily_full", pd.DataFrame({"tickers": [got]}))
+                cache.prune("daily_full", keep=1)
             if log:
                 log.info("data", "Full daily history download", tickers=len(tickers), start=start)
         else:
@@ -142,12 +172,18 @@ def build_daily_panel(
             inc_start = (last - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
             new = yahoo.download_daily(tickers, start=inc_start)
             short = _short_history(frames, tickers)
+            moved = [t for t in _readjusted(frames, new) if t not in short]
             frames = {f: _merge(frames[f], new[f]) for f in yahoo.FIELDS}
             if short:  # added to the universe after the cache was built: the refresh alone only brings a few days
                 full = yahoo.download_daily(short, start=start)
                 frames = {f: _merge(frames[f], full[f]) for f in yahoo.FIELDS}
                 if log:
                     log.info("data", "Full history for symbols new to the cache", tickers=len(short), start=start)
+            if moved:
+                frames = _reload(frames, yahoo.download_daily(moved, start=start))
+                if log:
+                    log.info("data", "Full history for symbols whose prices were re-adjusted (dividend or split)",
+                             tickers=moved, start=start)
             if log:
                 log.info("data", "Incremental daily refresh", since=inc_start, tickers=len(tickers))
         for f in yahoo.FIELDS:

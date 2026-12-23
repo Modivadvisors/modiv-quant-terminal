@@ -576,3 +576,14 @@ Format: **D-NNN (date): decision.** Reason.
   - *Texts:* `quant/reports/explain.py` says that a name waits for a fresh signal wherever a stop can fire. Stored backtests update at each strategy's next evaluation.
   - *Trials:* 160, counted as 20,669 to 20,828. No gate changed. Numbers: `research/lab/notes/stops.md`.
     A second session's independent check gave identical holdings in 72 of 72 strategies: 52 more trials, 20,979 to 21,030.
+- **D-065 (2026-12-23): cached prices are re-adjusted after every dividend and split (data bug, fixed by the nightly PM).** Yahoo lowers all
+  earlier adjusted closes when a stock goes ex-dividend. The nightly refresh only fetched the last days, so older cached closes stayed on
+  the old scale, and the 30-day full reload never ran because every save made the cache look new (last full download: Dec 11).
+  - *Effect:* 35 of 135 tickers have gone ex-dividend since then, leaving their older prices about 0.1% to 1.4% too high. SPY closed Dec 23 at 734.44. Its
+    200-day average is about 732.5, but the engine saw about 734.7, so it voted "below". A replay of the old cache gives the
+    stored label (RISK-OFF, 3 votes); correct prices give RISK-ON (1 vote: Canada). Both flipped votes are close calls (SPY by 0.3%, credit
+    by less than 0.1%). Backtests carry one false daily loss the size of the dividend per ticker, once; not re-measured.
+  - *Fix:* a ticker whose adjusted close changed on the first overlapping date gets its full history again; a `daily_full` marker records the
+    last real full download, so the 30-day reload runs, and once now. Cached bars that Yahoo has since dropped are kept and rescaled
+    (on Dec 23 it no longer returned Dec 22 for 132 of 135 tickers). Three tests; they fail on the old code.
+  - *Consequence:* from the next run the exposure scale may go from 0.4 to 0.75 or 1.0 by the existing rule. No limit, gate or parameter changed.
