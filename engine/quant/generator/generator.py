@@ -6,6 +6,7 @@ Grammar
               | RANK(primitive, direction) top-N, REBAL  (rank genomes)
     COND     := primitive (> | <) threshold              (z-scored, bounded or flag primitives)
     EXIT     := [opposite of the first COND] + any of {time stop, ATR stop, trailing stop}
+               After any exit the entry must switch off before the name can be bought again (D-064).
     UNIVERSE := one group (us_etf, us_stock, ca_etf, ca_stock) or a named basket
     SIZING   := equal | inverse-vol, max positions
     FILTER   := none | not RISK-OFF | benchmark above its 200-day average
@@ -127,10 +128,19 @@ def shares_ties(g: Genome | dict) -> bool:
     return (lead.market_wide or lead.kind == "flag") and not fits
 
 
+def has_stop(g: Genome | dict) -> bool:
+    """True for a rule that can be sold while its entry signal is still on. Its text says that it then waits for a
+    fresh signal, which gives it a new id and hash: results from before D-064 describe other rules."""
+    d = g if isinstance(g, dict) else g.__dict__
+    return d["kind"] == "rule" and bool(d["time_stop"] or d["atr_k"] or d["trail"])
+
+
 def genome_hash(g: Genome | dict) -> str:
     d = g if isinstance(g, dict) else g.__dict__
     if shares_ties(d):
         d = {**d, "ties": "shared"}
+    if has_stop(d):
+        d = {**d, "stops": "fresh signal"}
     import hashlib
 
     return hashlib.md5(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()
@@ -259,7 +269,7 @@ def describe_genome(g: Genome) -> tuple[str, str]:
             ex.append(f"on a {g.atr_k:g}×ATR stop")
         if g.trail:
             ex.append(f"on a {int(g.trail * 100)}% trailing stop")
-        parts.append("EXIT " + ", or ".join(ex))
+        parts.append("EXIT " + ", or ".join(ex) + ("; then wait for a fresh signal" if has_stop(g) else ""))
     else:
         p = by_key(g.rank_key)
         side = "highest" if g.rank_dir > 0 else "lowest"

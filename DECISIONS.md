@@ -568,8 +568,8 @@ Format: **D-NNN (date): decision.** Reason.
   - *It is not an improvement in returns:* neutral for `trend_ma` (median Sharpe 0.60, with a working stop 0.56 to 0.60), neutral to worse elsewhere. The reason is
     that the stored, explained and tested rule is now the one that runs.
   - *Generated rules:* the text of a rule with a stop now says it waits for a fresh signal, which gives it a new id and genome hash. The next nightly run
-    retires the three generated shadows that have a stop (`b9002ed3`, `301bfd27`, `d837e7fd`) and tests their new rules as new, counted trials that need their own seat
-    (the D-060 path). On these numbers the first two miss the 0.5 shadow screen (Sharpe 0.75 to 0.23 and 0.69 to 0.46); the third barely moves. The lab may test the
+    retires the three generated shadows that have a stop (`b9002ed3`, `301bfd27`, `d837e7fd`) and tests their new rules (`55e6413c`, `181f66a7`, `339c80a8`)
+    as new, counted trials that need their own seat (the D-060 path). On these numbers the first two miss the 0.5 shadow screen (Sharpe 0.75 to 0.23 and 0.69 to 0.46); the third barely moves. The lab may test the
     other corrected rules again.
   - *Hand-written families* keep their ids, as in D-061. That includes the shadows `pairs-9c953b5e` and `pairs-c6becdb9`, whose holdings differ on 40 and 24 of
     2,256 days. The live `high52-66a79029` doesn't use this code.

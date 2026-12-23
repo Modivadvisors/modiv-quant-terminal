@@ -1,6 +1,8 @@
 """How often does a stop buy straight back, and what changes if a sold name needs a fresh signal?
 Plan and rule: research/lab/notes/stops.md.
 
+Runs only at commit d14a8b3, where the rule was still an option (``fresh_signal``). Since D-064 it is the only behaviour.
+
     python measure.py --md md.pkl --specs genomes.json --seats seats.json --out DIR
 
 ``md.pkl``: a pickled MarketData from build_daily_panel. ``specs``/``seats``: [{strategy_id, status, spec}] from the DB,

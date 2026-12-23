@@ -134,7 +134,7 @@ def seen_genomes(ctx: Ctx) -> set[str]:
 def existing_candidates(ctx: Ctx, md, cm, bars15, have: set[str], res: ResearchResult) -> list[Candidate]:
     """Re-test every strategy holding a seat (shadow, probation, live) that tonight's search didn't regenerate.
 
-    A generated shadow whose rules changed in code since it was stored (its rebuilt id differs, D-060) loses the
+    A generated shadow whose rules changed in code since it was stored (its rebuilt id differs, D-060, D-064) loses the
     seat it earned under the old rules. The new rules are tested as a new, counted trial and need their own seat."""
     out = []
     status = {r["strategy_id"]: r["status"] for r in ctx.db.select("strategy_status")}
@@ -175,7 +175,7 @@ def existing_candidates(ctx: Ctx, md, cm, bars15, have: set[str], res: ResearchR
 
 
 def retire_changed(ctx: Ctx, sid: str, why: str) -> None:
-    reason = f"its rules changed in code (D-060), so its results no longer describe it; {why}"
+    reason = f"its rules changed in code (D-060, D-064), so its results no longer describe it; {why}"
     ctx.db.upsert("strategy_status", {"strategy_id": sid, "status": "retired", "since": ctx.now, "reason": reason,
                                       "previous": "shadow"}, "strategy_id")
     ctx.log.info("allocator", f"{sid}: shadow → retired. {reason}", strategy_id=sid)

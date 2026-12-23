@@ -85,6 +85,7 @@ section before working on a component. Log any deviation from the spec in `DECIS
   momentum (US, D-047), overnight, calendar, low-vol,
   Canada cross-asset (energy/WTI, banks/GoC curve, CAD regime, gold miners), regime overlay
   (RISK-ON/NEUTRAL/RISK-OFF scales exposure), inverse-vol baseline, LightGBM ranker.
+- A name that was sold needs a fresh signal: its entry must switch off before it can be bought again (`hold_from_rules`, D-064).
 - Variant generator: 40+ primitives, a grammar (ENTRY/EXIT/UNIVERSE/SIZING), Optuna plus a genetic
   search with a diversity penalty, an auto-written hypothesis for each variant, ≤300 variants per night.
   **Count every trial** (rejected ones too) toward the multiple-testing correction.

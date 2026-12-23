@@ -32,6 +32,8 @@ bought again. A bar without a price is not evidence that the signal went off.
 **Trials.** Written to `trials` and `settings.n_trials_total` only while no lab or research run is active.
 **Nothing seated changes** without Kai's yes: the rule is built as an option that no caller switches on.
 
+**Decided 2026-12-23 (Kai: "Fix stops everywhere"):** the rule is now the only behaviour (D-064). "Today" below means before that.
+
 
 ## Results (2026-12-22, real prices to Dec 22, D-059 costs, since 2018)
 
