@@ -118,6 +118,9 @@ def hold_from_rules(md: MarketData, cols: list[str], entry: pd.DataFrame, exit_:
 
     Enter when flat and ``entry`` is true. Exit when any of: ``exit_`` true; held ``time_stop``
     bars; close < entry close − k·ATR(at entry); close < peak close since entry × (1 − p).
+
+    A name that was sold needs a fresh signal (D-064): ``entry`` must have been false on a bar with a price since.
+    Otherwise a stop that fires while ``entry`` is still true would buy straight back at the same close.
     """
     E = entry.reindex(index=md.dates, columns=cols).fillna(False).to_numpy(bool)
     X = (exit_.reindex(index=md.dates, columns=cols).fillna(False).to_numpy(bool)
@@ -131,6 +134,7 @@ def hold_from_rules(md: MarketData, cols: list[str], entry: pd.DataFrame, exit_:
     entry_px = np.full(N, np.nan)
     stop_px = np.full(N, -np.inf)
     peak = np.full(N, np.nan)
+    armed = np.ones(N, bool)  # may be bought: not sold since the entry signal was last off
     for t in range(T):
         c = C[t]
         valid = np.isfinite(c)
@@ -146,8 +150,10 @@ def hold_from_rules(md: MarketData, cols: list[str], entry: pd.DataFrame, exit_:
             if trail_pct:
                 out |= in_pos & valid & (c < peak * (1 - trail_pct))
             in_pos &= ~out
+            armed &= ~out
+        armed |= valid & ~E[t]
         # entries
-        new = ~in_pos & valid & E[t]
+        new = ~in_pos & valid & E[t] & armed
         if new.any():
             in_pos |= new
             age[new] = 0

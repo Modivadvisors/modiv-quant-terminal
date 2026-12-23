@@ -558,3 +558,21 @@ Format: **D-NNN (date): decision.** Reason.
   book made +$20. The report now counts from the strategy's first mark with capital and says so. Display only: the ledger, the risk
   officer and the stored report of Dec 22 are unchanged. *Open:* `stage_returns` still counts the whole changeover day, so that
   simulated +0.78% is the first day of the live record the risk officer sees.
+- **D-064 (2026-12-23): a name that was sold needs a fresh signal (Kai: "Fix stops everywhere").** `hold_from_rules` checked entries right after
+  exits on the same bar. When a time, ATR or trailing stop fired while the entry signal was still on, the name was bought back at the same close, so the stop did nothing.
+  - *Size, since 2018:* `trend_ma`'s ATR stop never acted (7,892 of 7,892 bought back). Generated rules with a stop: 89% bought back, 393 of 403 rules
+    held something different from what they say, and in 127 no stop ever acted. Time stops of `pairs`, `rsi2`, `sector_rel`, `ibs`: about a third; `boll_z` 8%; `donchian` none.
+  - *Rule, written down before the first run:* after any exit, the entry signal must be off for one bar with a price before the name can be bought
+    again. Every caller, no new parameter. Passed over: dropping `atr_k` from `trend_ma` (leaves the
+    generated rules broken), waiting one bar (only adds costs), waiting N days (one more parameter to fit), keeping the behaviour and rewording the texts.
+  - *It is not an improvement in returns:* neutral for `trend_ma` (median Sharpe 0.60, with a working stop 0.56 to 0.60), neutral to worse elsewhere. The reason is
+    that the stored, explained and tested rule is now the one that runs.
+  - *Generated rules:* the text of a rule with a stop now says it waits for a fresh signal, which gives it a new id and genome hash. The next nightly run
+    retires the three generated shadows that have a stop (`b9002ed3`, `301bfd27`, `d837e7fd`) and tests their new rules (`55e6413c`, `181f66a7`, `339c80a8`)
+    as new, counted trials that need their own seat (the D-060 path). On these numbers the first two miss the 0.5 shadow screen (Sharpe 0.75 to 0.23 and 0.69 to 0.46); the third barely moves. The lab may test the
+    other corrected rules again.
+  - *Hand-written families* keep their ids, as in D-061. That includes the shadows `pairs-9c953b5e` and `pairs-c6becdb9`, whose holdings differ on 40 and 24 of
+    2,256 days. The live `high52-66a79029` doesn't use this code.
+  - *Texts:* `quant/reports/explain.py` says that a name waits for a fresh signal wherever a stop can fire. Stored backtests update at each strategy's next evaluation.
+  - *Trials:* 160, counted as 20,669 to 20,828. No gate changed. Numbers: `research/lab/notes/stops.md`.
+    A second session's independent check gave identical holdings in 72 of 72 strategies: 52 more trials, 20,979 to 21,030.

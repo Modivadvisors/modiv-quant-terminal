@@ -83,6 +83,7 @@ def _basket(p) -> str:
     return "similar funds" if b == "etf" else b.replace("us_", "US ").replace("ca_", "Canadian ").replace("consumer_other", "consumer and other").replace("_", " ")
 
 
+AGAIN = "Then it waits for a fresh signal."  # after a stop, the entry must switch off first (D-064)
 CALM = "Calmer ones get a bigger slice, jumpier ones a smaller slice."
 
 
@@ -90,7 +91,7 @@ def _trend_ma(s, p):
     return (f"Two average prices for each of {_universe(s)}: the last {p['fast']} days and the last {p['slow']} days.",
             f"The {p['fast']}-day average climbs above the {p['slow']}-day average, a sign of an uptrend.",
             f"Up to {p.get('max_pos', 8)} at a time. {CALM}",
-            f"The averages cross back, or the price falls {p['atr_k']:g} normal daily ranges below the buy price.",
+            f"The averages cross back, or the price falls {p['atr_k']:g} normal daily ranges below the buy price. {AGAIN}",
             "Investors react slowly to news and then pile in, so trends tend to last for months.")
 
 
@@ -98,7 +99,7 @@ def _donchian(s, p):
     return (f"The highest and lowest prices of the last few weeks for {_universe(s)}.",
             f"The price closes above its highest level of the last {p['n_entry']} days: a breakout.",
             f"Up to 8 at a time. {CALM}",
-            f"It drops below its {p['n_exit']}-day low, or {p['atr_k']:g} normal daily ranges below the buy price.",
+            f"It drops below its {p['n_exit']}-day low, or {p['atr_k']:g} normal daily ranges below the buy price. {AGAIN}",
             "A new high often means new information is still being priced in.")
 
 
@@ -121,21 +122,21 @@ def _rsi2(s, p):
     return (f"{_up(_universe(s))} that are in a long uptrend (above their 200-day average).",
             f"A sharp 2 to 3 day drop: the 2-day RSI, a 0 to 100 speed gauge, falls below {p['thr']}.",
             f"Up to {p['max_pos']} equal slices.",
-            f"The price recovers above its 5-day average, or after {p['max_hold']} days.",
+            f"The price recovers above its 5-day average, or after {p['max_hold']} days. {AGAIN}",
             "In an uptrend, sudden dips are often rushed selling that bounces back.")
 
 
 def _ibs(s, p):
     return (f"Where each of {_universe(s)} closed within its range for the day.",
             f"It closed in the bottom {p['thr']:.0%} of the day's range.", f"Up to {p['max_pos']} equal slices.",
-            "It closes in the top 20% of its range, or after 3 days.",
+            f"It closes in the top 20% of its range, or after 3 days. {AGAIN}",
             "Heavy selling into the close often reverses the next day.")
 
 
 def _boll_z(s, p):
     return (f"How far {_universe(s)} have moved from their 20-day average price.",
             f"The price is more than {p['z']:g} normal swings below that average, but still in a long uptrend.",
-            f"Up to {p['max_pos']} equal slices.", "The price is back at its average, or after 10 days.",
+            f"Up to {p['max_pos']} equal slices.", f"The price is back at its average, or after 10 days. {AGAIN}",
             "Good companies that dip too far, too fast tend to snap back.")
 
 
@@ -153,7 +154,7 @@ def _pairs(s, p):
             f"The gap between them is {p['entry_z']:g} times wider than its normal swing: buy the one left behind"
             + (" and short the one that ran ahead." if ls else "."),
             "One equal slot per pair" + (", half on each side." if ls else ". Most slots sit in cash most of the time."),
-            f"The gap closes to {p['exit_z']:g} normal swings, or after {p['max_hold']} days.",
+            f"The gap closes to {p['exit_z']:g} normal swings, or after {p['max_hold']} days. {AGAIN}",
             "Near-twins share customers and costs, so a sudden gap is usually noise that closes.")
 
 
@@ -209,7 +210,7 @@ def _miners(s, p):
 def _sector_rel(s, p):
     return (f"The {_universe(s)}, each compared with the fund of its own sector.",
             f"Its {p['lookback']}-day return lags the sector by {p['entry_z']:g} times a normal swing.",
-            f"Up to {p['max_pos']} equal slices.", f"The lag shrinks to {p['exit_z']:g} normal swings, or after {p['max_hold']} days.",
+            f"Up to {p['max_pos']} equal slices.", f"The lag shrinks to {p['exit_z']:g} normal swings, or after {p['max_hold']} days. {AGAIN}",
             "A stock that lags its sector without news was usually just sold in a hurry.")
 
 
@@ -291,7 +292,7 @@ def _cond(c) -> str:
 
 def _generated(s, p):
     from quant.features.primitives import by_key
-    from quant.generator.generator import Genome, shares_ties
+    from quant.generator.generator import Genome, has_stop, shares_ties
 
     g = Genome(**p["genome"])
     lead = by_key(g.rank_key if g.kind == "rank" else g.conds[0][0])
@@ -312,6 +313,8 @@ def _generated(s, p):
         if g.trail:
             out.append(f"it falls {g.trail:.0%} from its peak")
         sell = "When " + ", or ".join(out) + "." if out else "It keeps holding."
+        if has_stop(g):
+            sell += " " + AGAIN
     filt = {"not_risk_off": " Stays in cash when markets are stressed.",
             "bench_up": " Only while the S&P 500 is above its 200-day average."}.get(g.filt, "")
     return (f"{_up(_universe(s))}. A computer search found this rule. Its main clue: {clue(lead.key)}.", buy + "." + filt,

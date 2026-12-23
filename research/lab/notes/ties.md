@@ -87,7 +87,7 @@ Sharpe / worst drop since 2018 (intraday 2020). "Alone" is the current window's 
 would have had.
 
 **Side finding, not fixed here.** `trend_ma`'s ATR stop does nothing: the entry (fast average above slow) is still true on the bar the stop
-fires, so it buys straight back. All 15 fast/slow pairs score the same with all three stops, which is why it always ties.
+fires, so it buys straight back (fixed in D-064). All 15 fast/slow pairs score the same with all three stops, which is why it always ties.
 
 **Limits.** FRED needs a key, so Yahoo's 10-year yield stood in for `DGS10` (`ca_gold_miners` only). The rule removes the dependence on
 trial *order*; which sets get tried still depends on Optuna's seeded search wherever a grid is larger than the nightly budget.

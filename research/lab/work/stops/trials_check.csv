@@ -1,0 +1,53 @@
+trial_no,what,params,universe,stop,in_sample_sharpe,sharpe_since_2018,max_dd,cagr
+20979,grid,"{""fast"": 10, ""slow"": 50, ""atr_k"": 2.0}",us_etf,works,0.357,0.417,0.183,0.042
+20980,grid,"{""fast"": 10, ""slow"": 50, ""atr_k"": 3.0}",us_etf,works,0.415,0.463,0.182,0.048
+20981,grid,"{""fast"": 10, ""slow"": 50, ""atr_k"": 4.0}",us_etf,works,0.443,0.504,0.173,0.053
+20982,grid,"{""fast"": 10, ""slow"": 100, ""atr_k"": 2.0}",us_etf,works,0.787,0.569,0.159,0.062
+20983,grid,"{""fast"": 10, ""slow"": 100, ""atr_k"": 3.0}",us_etf,works,0.776,0.534,0.172,0.058
+20984,grid,"{""fast"": 10, ""slow"": 100, ""atr_k"": 4.0}",us_etf,works,0.752,0.533,0.18,0.058
+20985,grid,"{""fast"": 10, ""slow"": 150, ""atr_k"": 2.0}",us_etf,works,0.769,0.644,0.153,0.071
+20986,grid,"{""fast"": 10, ""slow"": 150, ""atr_k"": 3.0}",us_etf,works,0.813,0.636,0.15,0.071
+20987,grid,"{""fast"": 10, ""slow"": 150, ""atr_k"": 4.0}",us_etf,works,0.791,0.598,0.166,0.066
+20988,grid,"{""fast"": 10, ""slow"": 200, ""atr_k"": 2.0}",us_etf,works,0.764,0.619,0.147,0.067
+20989,grid,"{""fast"": 10, ""slow"": 200, ""atr_k"": 3.0}",us_etf,works,0.714,0.697,0.147,0.078
+20990,grid,"{""fast"": 10, ""slow"": 200, ""atr_k"": 4.0}",us_etf,works,0.686,0.673,0.147,0.076
+20991,grid,"{""fast"": 20, ""slow"": 50, ""atr_k"": 2.0}",us_etf,works,0.462,0.562,0.131,0.057
+20992,grid,"{""fast"": 20, ""slow"": 50, ""atr_k"": 3.0}",us_etf,works,0.403,0.475,0.152,0.048
+20993,grid,"{""fast"": 20, ""slow"": 50, ""atr_k"": 4.0}",us_etf,works,0.465,0.518,0.174,0.055
+20994,grid,"{""fast"": 20, ""slow"": 100, ""atr_k"": 2.0}",us_etf,works,0.701,0.56,0.15,0.058
+20995,grid,"{""fast"": 20, ""slow"": 100, ""atr_k"": 3.0}",us_etf,works,0.699,0.514,0.159,0.054
+20996,grid,"{""fast"": 20, ""slow"": 100, ""atr_k"": 4.0}",us_etf,works,0.684,0.535,0.17,0.058
+20997,grid,"{""fast"": 20, ""slow"": 150, ""atr_k"": 2.0}",us_etf,works,0.787,0.57,0.15,0.058
+20998,grid,"{""fast"": 20, ""slow"": 150, ""atr_k"": 3.0}",us_etf,works,0.793,0.705,0.137,0.079
+20999,grid,"{""fast"": 20, ""slow"": 150, ""atr_k"": 4.0}",us_etf,works,0.807,0.736,0.137,0.083
+21000,grid,"{""fast"": 20, ""slow"": 200, ""atr_k"": 2.0}",us_etf,works,0.727,0.603,0.141,0.061
+21001,grid,"{""fast"": 20, ""slow"": 200, ""atr_k"": 3.0}",us_etf,works,0.637,0.642,0.143,0.07
+21002,grid,"{""fast"": 20, ""slow"": 200, ""atr_k"": 4.0}",us_etf,works,0.749,0.67,0.152,0.074
+21003,grid,"{""fast"": 30, ""slow"": 50, ""atr_k"": 2.0}",us_etf,works,0.418,0.564,0.199,0.057
+21004,grid,"{""fast"": 30, ""slow"": 50, ""atr_k"": 3.0}",us_etf,works,0.504,0.563,0.192,0.059
+21005,grid,"{""fast"": 30, ""slow"": 50, ""atr_k"": 4.0}",us_etf,works,0.566,0.493,0.17,0.051
+21006,grid,"{""fast"": 30, ""slow"": 100, ""atr_k"": 2.0}",us_etf,works,0.765,0.466,0.194,0.049
+21007,grid,"{""fast"": 30, ""slow"": 100, ""atr_k"": 3.0}",us_etf,works,0.732,0.53,0.164,0.056
+21008,grid,"{""fast"": 30, ""slow"": 100, ""atr_k"": 4.0}",us_etf,works,0.712,0.47,0.187,0.049
+21009,grid,"{""fast"": 30, ""slow"": 150, ""atr_k"": 2.0}",us_etf,works,0.964,0.674,0.142,0.067
+21010,grid,"{""fast"": 30, ""slow"": 150, ""atr_k"": 3.0}",us_etf,works,0.855,0.56,0.138,0.058
+21011,grid,"{""fast"": 30, ""slow"": 150, ""atr_k"": 4.0}",us_etf,works,0.828,0.738,0.137,0.083
+21012,grid,"{""fast"": 30, ""slow"": 200, ""atr_k"": 2.0}",us_etf,works,0.428,0.579,0.191,0.056
+21013,grid,"{""fast"": 30, ""slow"": 200, ""atr_k"": 3.0}",us_etf,works,0.659,0.741,0.137,0.079
+21014,grid,"{""fast"": 30, ""slow"": 200, ""atr_k"": 4.0}",us_etf,works,0.689,0.705,0.151,0.078
+21015,grid,"{""fast"": 50, ""slow"": 100, ""atr_k"": 2.0}",us_etf,works,0.862,0.558,0.168,0.053
+21016,grid,"{""fast"": 50, ""slow"": 100, ""atr_k"": 3.0}",us_etf,works,0.831,0.559,0.195,0.057
+21017,grid,"{""fast"": 50, ""slow"": 100, ""atr_k"": 4.0}",us_etf,works,0.802,0.537,0.2,0.055
+21018,grid,"{""fast"": 50, ""slow"": 150, ""atr_k"": 2.0}",us_etf,works,0.909,0.744,0.148,0.079
+21019,grid,"{""fast"": 50, ""slow"": 150, ""atr_k"": 3.0}",us_etf,works,0.962,0.736,0.162,0.079
+21020,grid,"{""fast"": 50, ""slow"": 150, ""atr_k"": 4.0}",us_etf,works,0.924,0.748,0.165,0.084
+21021,grid,"{""fast"": 50, ""slow"": 200, ""atr_k"": 2.0}",us_etf,works,0.403,0.672,0.142,0.069
+21022,grid,"{""fast"": 50, ""slow"": 200, ""atr_k"": 3.0}",us_etf,works,0.64,0.876,0.117,0.098
+21023,grid,"{""fast"": 50, ""slow"": 200, ""atr_k"": 4.0}",us_etf,works,0.677,0.849,0.131,0.095
+21024,default,"{""fast"": 20, ""slow"": 50, ""atr_k"": 3}",us_etf,never acted,0.48,0.477,0.161,0.05
+21025,default,"{""fast"": 20, ""slow"": 50, ""atr_k"": 3}",us_etf,works,0.403,0.475,0.152,0.048
+21026,default,"{""fast"": 50, ""slow"": 200, ""atr_k"": 3}",us_etf,never acted,0.883,0.744,0.14,0.082
+21027,default,"{""fast"": 50, ""slow"": 200, ""atr_k"": 3}",us_etf,works,0.64,0.876,0.117,0.098
+21028,default,"{""fast"": 50, ""slow"": 200, ""atr_k"": 3}",ca_etf,never acted,0.216,0.29,0.175,0.015
+21029,default,"{""fast"": 50, ""slow"": 200, ""atr_k"": 3}",ca_etf,works,-0.346,-0.018,0.094,-0.001
+21030,walk-forward over the grid,,us_etf,works,,0.525,0.178,0.055
