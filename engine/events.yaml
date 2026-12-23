@@ -101,6 +101,13 @@ events:
     source: "https://www.spglobal.com/spdji/en/"
   - date: "2026-12-23"
     time: "08:30"
+    name: "US personal income and PCE prices (Nov 2026), GDP Q3 2026 (third estimate)"
+    country: US
+    category: growth   # shown only; the event_soon signal stays FOMC/CPI/jobs/BoC
+    verified: true
+    source: "https://www.bea.gov/news/schedule"
+  - date: "2026-12-23"
+    time: "08:30"
     name: "Canada SEPH payroll employment (Oct 2026)"
     country: CA
     category: employment

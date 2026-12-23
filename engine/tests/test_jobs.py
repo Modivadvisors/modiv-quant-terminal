@@ -345,6 +345,27 @@ def test_daily_report_shows_the_pipeline():
     assert m["scoreboard_top"][0] == "gen:momentum"
 
 
+def test_daily_report_leaves_shadow_pnl_out_of_a_new_capital_holder():
+    """D-063: a strategy that took capital after the close showed its simulated day as real money (Dec 22)."""
+    db = MemoryDB()
+    sid = "pick"
+    db.upsert("strategies", {"strategy_id": sid, "name": "Pick", "hypothesis": "Rule."}, "strategy_id")
+    db.upsert("strategy_status", {"strategy_id": sid, "status": "live", "since": "2026-12-16 20:53:22+00:00"}, "strategy_id")
+    for ts, pnl, alloc in (("2026-12-15 21:07", -250.0, 0.0), ("2026-12-16 20:52", -6.0, 0.0),
+                           ("2026-12-16 21:07", -15.0, 12_000.0)):
+        db.insert("equity_curve", {"ts": pd.Timestamp(ts, tz="UTC"), "scope": f"strategy:{sid}", "equity_usd": pnl,
+                                   "alloc_usd": alloc})
+    md_, m = build_daily_report(_ctx(db, "2026-12-16 21:30"))
+    assert m["strategies"][sid]["day"] == 0 and m["strategies"][sid]["pnl"] == 0 and m["capital_pnl_day"] == 0
+    assert "P&L of Pick counts from the moment it got capital" in md_
+    # the next days are real; a halt (no allocation for a while) must not restart the count
+    for ts, pnl, alloc in (("2026-12-17 15:07", 5.0, 0.0), ("2026-12-17 21:07", 25.0, 12_000.0)):
+        db.insert("equity_curve", {"ts": pd.Timestamp(ts, tz="UTC"), "scope": f"strategy:{sid}", "equity_usd": pnl,
+                                   "alloc_usd": alloc})
+    _, m = build_daily_report(_ctx(db, "2026-12-17 21:30"))
+    assert m["strategies"][sid]["day"] == 40 and m["strategies"][sid]["pnl"] == 40
+
+
 def test_daily_report_lists_strategies_trades_and_next_session():
     """D-040: every seated strategy with a TL;DR and its P&L, every real and simulated trade, and what to
     watch next session (Thu Dec 17 → Fri Dec 18: checkpoint, last session before the pause, events)."""
