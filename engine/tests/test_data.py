@@ -146,6 +146,36 @@ def test_a_dividend_rescales_the_whole_cached_history(cfg, tmp_path, monkeypatch
     assert len(asked) == n + 1  # healed: back to one small refresh
 
 
+def test_a_dropped_bar_just_before_an_ex_dividend_date_is_rescaled_too(cfg, tmp_path, monkeypatch):
+    """Found by the board's quant: the kept bar was compared with the first new-scale day, so it stayed too high."""
+    state = {"dropped": list(pd.bdate_range(end=pd.Timestamp.now().normalize(), periods=1))}  # today: not out yet
+    panel, days, _ = _fake_yahoo(monkeypatch, state)
+    cache = ParquetCache(tmp_path)
+    panel.build_daily_panel(UNI, cfg, cache=cache)
+    state.update(ex=days[-1], dropped=[days[-2]])  # today goes ex-dividend and Yahoo loses yesterday
+    md = panel.build_daily_panel(UNI, cfg, cache=cache)
+    assert md.close.loc[days[-2], "SPY"] == 98.0 and md.close.loc[days[-1], "SPY"] == 100.0
+    assert md.close.loc[days[-2], "AAPL"] == 100.0
+
+
+def test_a_failed_download_after_a_dividend_leaves_no_false_step(cfg, tmp_path, monkeypatch):
+    """Found by the board's devil's advocate: new-scale rows sat on old-scale history and were never flagged again."""
+    state = {}
+    panel, days, _ = _fake_yahoo(monkeypatch, state)
+    cache = ParquetCache(tmp_path)
+    panel.build_daily_panel(UNI, cfg, cache=cache)
+    state["ex"] = days[-2]
+    good = panel.yahoo.download_daily
+
+    def flaky(tickers, start, end=None):
+        out = good(tickers, start, end)
+        return {f: pd.DataFrame() for f in out} if start == cfg["data"]["history_start"] else out
+
+    monkeypatch.setattr(panel.yahoo, "download_daily", flaky)
+    md = panel.build_daily_panel(UNI, cfg, cache=cache)
+    assert (md.close["SPY"].iloc[:-2] == 98.0).all() and (md.close["SPY"].iloc[-2:] == 100.0).all()
+
+
 def test_an_old_cache_without_a_full_download_marker_reloads_once(cfg, tmp_path, monkeypatch):
     """The nightly save made the cache look fresh for ever, so the 30-day full reload never ran (D-065)."""
     state = {}

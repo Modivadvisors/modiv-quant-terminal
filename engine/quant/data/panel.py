@@ -173,6 +173,7 @@ def build_daily_panel(
             new = yahoo.download_daily(tickers, start=inc_start)
             short = _short_history(frames, tickers)
             moved = [t for t in _readjusted(frames, new) if t not in short]
+            before = frames
             frames = {f: _merge(frames[f], new[f]) for f in yahoo.FIELDS}
             if short:  # added to the universe after the cache was built: the refresh alone only brings a few days
                 full = yahoo.download_daily(short, start=start)
@@ -180,7 +181,12 @@ def build_daily_panel(
                 if log:
                     log.info("data", "Full history for symbols new to the cache", tickers=len(short), start=start)
             if moved:
-                frames = _reload(frames, yahoo.download_daily(moved, start=start))
+                # Rescale the cache as it was with the prices in hand first: if the full download fails, the history
+                # is still on one scale (a half-merged one would match at the next refresh and never be repaired).
+                healed = _reload({f: before[f][moved] for f in yahoo.FIELDS}, {f: new[f][moved] for f in yahoo.FIELDS})
+                full = yahoo.download_daily(moved, start=start)
+                healed = {f: _merge(healed[f], full[f]) for f in yahoo.FIELDS}
+                frames = {f: _merge(frames[f], healed[f]) for f in yahoo.FIELDS}
                 if log:
                     log.info("data", "Full history for symbols whose prices were re-adjusted (dividend or split)",
                              tickers=moved, start=start)

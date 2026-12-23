@@ -582,8 +582,9 @@ Format: **D-NNN (date): decision.** Reason.
   - *Effect:* 35 of 135 tickers have gone ex-dividend since then, leaving their older prices about 0.1% to 1.4% too high. SPY closed Dec 23 at 734.44. Its
     200-day average is about 732.5, but the engine saw about 734.7, so it voted "below". A replay of the old cache gives the
     stored label (RISK-OFF, 3 votes); correct prices give RISK-ON (1 vote: Canada). Both flipped votes are close calls (SPY by 0.3%, credit
-    by less than 0.1%). Backtests carry one false daily loss the size of the dividend per ticker, once; not re-measured.
+    by about 0.005%; without the Dec 22 bar credit reads weak and the label is NEUTRAL). Backtests carry one false daily loss the size of the dividend per ticker, once; not re-measured.
   - *Fix:* a ticker whose adjusted close changed on the first overlapping date gets its full history again; a `daily_full` marker records the
     last real full download, so the 30-day reload runs, and once now. Cached bars that Yahoo has since dropped are kept and rescaled
-    (on Dec 23 it no longer returned Dec 22 for 132 of 135 tickers). Three tests; they fail on the old code.
+    (on Dec 23 it no longer returned Dec 22 for 132 of 135 tickers). The board's quant and devil's advocate
+    found two gaps in the first version (a dropped bar right before an ex-date; a failed second download), fixed the same night. Five tests.
   - *Consequence:* from the next run the exposure scale may go from 0.4 to 0.75 or 1.0 by the existing rule. No limit, gate or parameter changed.
