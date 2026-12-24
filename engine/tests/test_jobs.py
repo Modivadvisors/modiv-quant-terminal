@@ -138,6 +138,8 @@ def test_trade_run_end_to_end(panel):
     assert len(w.alpaca.orders) == n_alpaca  # inside the rebalance band: no churn
     assert db.get_setting("reconcile_mismatch_runs") == 0
     assert db.select("risk_metrics") and db.select("market_snapshots") and db.select("heartbeats")
+    votes = [e for e in db.select("events_log") if e["category"] == "regime"]
+    assert votes and "SPY_vs_ma200_pct" in votes[-1]["payload"] and "votes" in votes[-1]["payload"]  # D-067
 
 
 def test_retired_tsx_sleeve_is_cleared_so_the_book_matches_alpaca(panel):
@@ -632,6 +634,16 @@ def test_pause_pnl_is_left_out_of_every_test_result_but_stays_in_the_account_val
     ctx.cfg = {**ctx.cfg, "test_window": {**ctx.cfg["test_window"], "exclude_pause_pnl": False}}
     _, off = build_daily_report(ctx)
     assert off["total_day_usd"] == pytest.approx(-1950) and "total_pause_usd" not in off
+
+
+def test_regime_margins_agree_with_the_votes(panel):
+    from quant.features.regime import regime_components, regime_margins
+
+    comp, gaps = regime_components(panel).iloc[-1], regime_margins(panel)
+    for sym, vote in (("SPY", "spy_below_200"), ("EWC", "canada_below_200")):
+        assert (gaps[f"{sym}_vs_ma200_pct"] < 0) == bool(comp[vote])
+    if "HYG/IEF_vs_ma50_pct" in gaps:
+        assert (gaps["HYG/IEF_vs_ma50_pct"] < 0) == bool(comp["credit_weak"])
 
 
 def test_verdict_credits_only_strategies_that_passed_and_hides_retired_sleeves():

@@ -39,7 +39,7 @@ from quant.execution.orders import (
     market_phase,
 )
 from quant.execution.tsx_sim_broker import SimOrder, TSXSimBroker
-from quant.features.regime import regime_components, regime_labels
+from quant.features.regime import regime_components, regime_labels, regime_margins
 from quant.ledger.ledger import SleeveLedger, VirtualBook, allocate_fill, net_targets
 from quant.pm import adjust_target, apply_to_signals
 from quant.pm import plan as pm_plan
@@ -421,6 +421,9 @@ def run(ctx: Ctx, deps: Deps, enforce_window: bool | None = None) -> dict:
     regime = str(labels.iloc[-1])
     comp = regime_components(md).iloc[-1].to_dict()
     db.upsert("regime", {"ts": md.dates[-1], "label": regime, "components": comp, "run_id": ctx.run_id}, "ts")
+    # the row above is overwritten by the next run on the same bar, so keep every reading in the log too (D-067)
+    log.info("regime", f"{regime}, {comp['votes']:.0f} of 6 stress votes", bar=str(md.dates[-1].date()), **comp,
+             **regime_margins(md))
 
     # 8. equity + kill switch -----------------------------------------------------------------------
     acct = deps.alpaca.account()

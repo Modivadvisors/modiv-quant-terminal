@@ -60,6 +60,21 @@ def regime_components(md: MarketData, cfg: dict | None = None) -> pd.DataFrame:
     return comp
 
 
+def regime_margins(md: MarketData, cfg: dict | None = None) -> dict[str, float | None]:
+    """Latest distance from each moving average, in percent (negative = below = a stress vote). For the log only (D-067)."""
+    c = {**DEFAULTS, **(cfg or {})}
+    px = md.px("close")
+
+    def gap(s: pd.Series, n: int) -> float | None:
+        ma = s.ffill().rolling(n, min_periods=n).mean().iloc[-1]
+        return round(float(s.ffill().iloc[-1] / ma - 1) * 100, 4) if np.isfinite(ma) else None
+
+    out = {f"{s}_vs_ma{c['ma_days']}_pct": gap(px[s], c["ma_days"]) for s in ("SPY", "EWC") if s in px}
+    if "HYG" in px and "IEF" in px:
+        out[f"HYG/IEF_vs_ma{c['credit_ma_days']}_pct"] = gap(px["HYG"] / px["IEF"], c["credit_ma_days"])
+    return out
+
+
 def regime_labels(md: MarketData, cfg: dict | None = None) -> pd.Series:
     c = {**DEFAULTS, **(cfg or {})}
     comp = regime_components(md, c)

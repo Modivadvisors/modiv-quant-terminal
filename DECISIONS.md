@@ -593,3 +593,6 @@ Format: **D-NNN (date): decision.** Reason.
   decision (D-055) and failed four gates, so checkpoint 2 should read 53 of 100, not 68. The check now reads the latest stored backtest. The table also showed
   the US sleeve at +43%, which was the Dec 12 unwind moving money, not a return: sleeve rows are hidden while `tsx_sim` is off.
   One test. The stored checkpoint 2 text is unchanged. No trading, gate or limit changed.
+- **D-067 (2026-12-24): every trade run logs its regime votes and margins (board request).** The `regime` table keeps one row per day, so the
+  NEUTRAL reading at 18:07 UTC on Dec 24, between two RISK-ON runs, was overwritten and can't be explained. Each run now writes a `regime` row to
+  `events_log` with all votes and the distance of SPY, EWC and HYG/IEF from their moving averages. Logging only: the label and the scaling are unchanged. One test.
