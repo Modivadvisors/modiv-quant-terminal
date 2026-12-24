@@ -2,6 +2,14 @@
 
 Newest first. Each entry: the question, what was tried, what was learned, dead ends, the exact next step.
 
+## 2026-12-23, night: leveraged funds at the close, planned but not tested (no GitHub access)
+- **Missing tonight:** the session could read the repo but not start Actions, read the trial ledger or push. **0 trials, no result.**
+- **Question** (thread 1, `notes/letf_close.md`): do leveraged funds push ETFs from 15:30 to the close, and does that revert overnight?
+- **Found in our own code:** `work/flows/m3base.py` keeps nine funds at 3x after the issuer cut them to 2x on 2020-03-31, so its flow is 2-3 times too large there. Only the M3 trials used it; their "costs win" verdict isn't reopened.
+- **New idea:** that cut is a natural experiment. Forced demand halves or more in GDX, GDXJ, XLE, XOP and EWZ and not elsewhere, so the late-day slope must fall there.
+- **Ready:** `work/daily/20261223_letf_close.py`, with pass marks fixed in advance; it stops by itself if the main effect fails. Checked on made-up data only. Forecast: a small effect that costs probably eat.
+- **Next step:** `research/lab/remote.sh test research/lab/work/daily/20261223_letf_close.py`. If it says the half-hour bars are missing, run `mode=extra` first, or do thread 5. Don't change the pass marks after seeing the result.
+
 ## 2026-12-22, night: measured trading costs are in, and the six-signal mix is closed
 - **Costs** (`notes/costs.md`, about 8,500 quote samples): a side, stocks 6.5 bps in the top 300, 9.5 to rank 600, 13.5 to 1,000, 21.5 beyond (were 5 / 8 / 12 / 20); eleven big ETFs 2 (was 5).
   `lab.py` now charges these. Trials 1-402 used the old numbers, so compare old and new net Sharpes with care.
