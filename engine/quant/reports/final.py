@@ -128,7 +128,10 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
     # ---------------------------------------------------------------- 1. performance
     L.append("## 1. Performance")
     rows = []
-    for name, label in (("total", "Total book"), ("us", "US sleeve (Alpaca paper)"), ("ca", "CA sleeve (TSX sim)")):
+    books = [("total", "Total book")]
+    if cfg["sleeves"].get("tsx_sim", False):  # off since D-045: money moved between sleeves would read as a return (D-066)
+        books += [("us", "US sleeve (Alpaca paper)"), ("ca", "CA sleeve (TSX sim)")]
+    for name, label in books:
         s = scope(name)
         if s.empty:
             continue
@@ -318,7 +321,9 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
     runs = db.select("runs", eq={"type": "trade"})
     runs = [x for x in runs if x.get("started_at") and start <= pd.Timestamp(x["started_at"]) <= end]
     ok_rate = sum(1 for x in runs if x.get("status") in ("ok", "skipped", "halted")) / len(runs) if runs else 0.0
-    validated = [s for s in ever_live if strat.get(s, {}).get("family") != "inverse_vol"]
+    # holding capital isn't proof: the seat can come from the board or from Kai (D-055), so read the test result (D-066)
+    searched = [s for s in ever_live if strat.get(s, {}).get("family") != "inverse_vol"]
+    validated = [s for s in searched if (bts.get(s) or {}).get("passed")]
     adv_ok = None
     if md is not None and len(fills):
         dv = (md.close * md.volume).tail(20).mean()
@@ -328,7 +333,7 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
     items = [
         ("Live sample ≥ 60 sessions", 15, 0, f"have {n_days}"),
         ("Strategies passed strict validation (not only the baseline)", 15, 15 if validated else 0,
-         f"{len(validated)} validated strategy(ies) held capital"),
+         f"{len(validated)} of {len(searched)} searched strategy(ies) that held capital passed every gate"),
         ("Beat the 70/30 benchmark this week", 5, 5 if bench.get("70/30 SPY/EWC") is not None
          and m["total_ret"] > bench["70/30 SPY/EWC"] else 0, "one week is noise either way"),
         ("Still profitable at 2× costs", 5, 5 if pnl_total - slip_cost - fees > 0 else 0, ""),

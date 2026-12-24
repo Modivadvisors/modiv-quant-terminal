@@ -634,6 +634,26 @@ def test_pause_pnl_is_left_out_of_every_test_result_but_stays_in_the_account_val
     assert off["total_day_usd"] == pytest.approx(-1950) and "total_pause_usd" not in off
 
 
+def test_verdict_credits_only_strategies_that_passed_and_hides_retired_sleeves():
+    """D-066: a seat given without passing the tests earned the 'strict validation' points, and the unwound sleeves
+    showed money moved between them as a +43% return."""
+    from quant.reports.final import build_verdict
+
+    db, sid = _pause_db()
+    db.update("strategies", {"family": "high52"}, eq={"strategy_id": sid})
+    _marks(db, "us", [("2026-12-17 21:07", 70_000.0), ("2027-01-04 21:07", 100_000.0)])
+    db.insert("backtests", {"backtest_id": "b1", "strategy_id": sid, "passed": False, "fragile": False, "metrics": {},
+                            "created_at": pd.Timestamp("2026-12-17", tz="UTC")})
+    ctx = _ctx(db, "2027-01-04 22:13")
+    sess = [pd.Timestamp(d) for d in ("2026-12-17", "2026-12-18", "2027-01-04")]
+    text, failed = build_verdict(ctx, sess)
+    assert "0 of 1 searched strategy(ies) that held capital passed every gate" in text
+    assert "US sleeve (Alpaca paper)" not in text and "us_ret" not in failed
+    db.update("backtests", {"passed": True}, eq={"backtest_id": "b1"})
+    _, ok = build_verdict(ctx, sess)
+    assert ok["readiness_score"] == failed["readiness_score"] + 15
+
+
 def test_loss_limits_still_see_the_real_account_after_a_pause(panel):
     db, _ = _pause_db()
     k = trade_run._kill_check(_ctx(db, "2027-01-04 14:07"), 90_000.0)

@@ -588,3 +588,8 @@ Format: **D-NNN (date): decision.** Reason.
     (on Dec 23 it no longer returned Dec 22 for 132 of 135 tickers). The board's quant and devil's advocate
     found two gaps in the first version (a dropped bar right before an ex-date; a failed second download), fixed the same night. Five tests.
   - *Consequence:* from the next run the exposure scale may go from 0.4 to 0.75 or 1.0 by the existing rule. No limit, gate or parameter changed.
+- **D-066 (2026-12-24): the checkpoint verdict credits only strategies that passed the tests (report bug, fixed by the nightly PM).** The
+  readiness score gave 15 points for "passed strict validation" to any holder other than the baseline. `high52-66a79029` holds its seat by Kai's
+  decision (D-055) and failed four gates, so checkpoint 2 should read 53 of 100, not 68. The check now reads the latest stored backtest. The table also showed
+  the US sleeve at +43%, which was the Dec 12 unwind moving money, not a return: sleeve rows are hidden while `tsx_sim` is off.
+  One test. The stored checkpoint 2 text is unchanged. No trading, gate or limit changed.
