@@ -386,12 +386,14 @@ def _watch(ctx, today, st, rows, regime, m) -> list[str]:
         if r["status"] == "shadow":
             need = pl.get("shadow_min_sessions", 10)
             if r["sessions"] >= need - 1:
-                out.append(f"- {r['name']}: {r['sessions']} shadow sessions; eligible for probation review "
+                state = "eligible for probation review" if r["sessions"] >= need else "close to a probation review"
+                out.append(f"- {r['name']}: {r['sessions']} shadow sessions; {state} "
                            f"(needs {need} and results near its backtest).")
         elif r["status"] == "probation":
             need = pl.get("probation_sessions", 20)
             if r["sessions"] >= need - 1:
-                out.append(f"- {r['name']}: {r['sessions']} probation sessions; up for full capital (needs {need}).")
+                state = "up for full capital" if r["sessions"] >= need else "close to full capital"
+                out.append(f"- {r['name']}: {r['sessions']} probation sessions; {state} (needs {need}).")
         if r["status"] in ("live", "probation") and ro and r["pnl"] is not None:
             from jobs.common import forward_returns
             from quant.allocator.allocator import max_dd

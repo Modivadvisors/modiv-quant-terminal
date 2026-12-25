@@ -369,6 +369,23 @@ def test_daily_report_leaves_shadow_pnl_out_of_a_new_capital_holder():
     assert m["strategies"][sid]["day"] == 40 and m["strategies"][sid]["pnl"] == 40
 
 
+def test_daily_report_says_eligible_only_once_the_sessions_are_done():
+    """The Dec 25 report called shadows with 9 of the 10 sessions needed "eligible"."""
+    db = MemoryDB()
+    db.upsert("strategies", {"strategy_id": "s", "name": "Seat", "hypothesis": "Rule."}, "strategy_id")
+    db.upsert("strategy_status", {"strategy_id": "s", "status": "shadow", "since": "2026-12-01"}, "strategy_id")
+    days = pd.bdate_range("2026-12-01", periods=10)
+    for d in days[:9]:
+        db.insert("equity_curve", {"ts": d.tz_localize("UTC") + pd.Timedelta("21h"), "scope": "strategy:s",
+                                   "equity_usd": 0.0, "alloc_usd": 0.0})
+    md_, _ = build_daily_report(_ctx(db, "2026-12-14 21:30"))
+    assert "Seat: 9 shadow sessions; close to a probation review" in md_
+    db.insert("equity_curve", {"ts": days[9].tz_localize("UTC") + pd.Timedelta("21h"), "scope": "strategy:s",
+                               "equity_usd": 0.0, "alloc_usd": 0.0})
+    md_, _ = build_daily_report(_ctx(db, "2026-12-14 21:30"))
+    assert "Seat: 10 shadow sessions; eligible for probation review" in md_
+
+
 def test_risk_record_of_a_new_capital_holder_has_no_simulated_pnl():
     """D-068: the live record starts with real money. Simulated P&L before the seat is left out, a real loss on the
     seat day is not, and a graduation from probation keeps the old behaviour."""
