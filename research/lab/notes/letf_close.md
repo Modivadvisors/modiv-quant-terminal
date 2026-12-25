@@ -66,3 +66,6 @@ All read as abstracts or search extracts, not in full.
 - Sixty worlds with late momentum from news but no flow effect: D1 above 2.5 in 0%, D2 below -2 not counted (below -1.65 in 8%), D3 below -1.65 in 3%.
 - The error of b was about 0.005 there, so D1 can see roughly 1.3 bps per 1% move. Paying 10 bps on a 2.25% move takes about 4.4. **D1 can therefore pass while the
   trade still loses money**: in the planted world rule A had net Sharpe 0.28 at 5 bps a side. Real data has fatter tails and shared shocks, so expect less precision.
+
+## Result (trials 405-408, 25 Dec 2026): closed
+D1 late slope -0.0054 (t -1.65; the mark was above 0 with t > 2.5): **fail**, with the wrong sign. Midday placebo t -0.5. D2 overnight t -1.5: fail. D3 leverage cut t 0.5: fail. No trading rule was run.

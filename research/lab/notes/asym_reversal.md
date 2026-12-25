@@ -74,3 +74,13 @@ If A1, A2 or both sides of A3 fail, no book is run and the idea is closed. Other
 - Twenty noise worlds: A1 and A3 never passed. The t values are somewhat too wide (typical size 1.1-1.2 instead of 1), which is why the marks are 3 rather than 2 where it matters. A2 failed in 2 of 20 by chance.
 - **Warning:** even the world with 0.15 on both sides (net Sharpe 4.3) failed the "alpha t > 3 against known factors" gate, because the lab's 1-week and 1-month reversal factors already contain most of it, before costs. So a finalist from this
   idea is unlikely even if the effect is real. The gate stays as it is. What the run mainly gives is a measured transitory share for each side, which tells later work whether any reversal idea in these stocks can pay.
+
+## 6. Result (trials 409-410, 25 Dec 2026): closed
+Median residual volatility 0.0132, mean cost 10.3 bps, so the bar is a share of 0.124. Shares with the sign that means reversal:
+
+| Side | 3 days | 21 days |
+|---|---|---|
+| rises | 0.012 (t 0.7) | -0.011 (t -0.3) |
+| falls | 0.023 (t 1.4) | -0.084 (t -1.4) |
+
+A1 fail, A2 pass, A3 fail on both sides: no book was run. None of the four is distinguishable from zero, and even two standard errors up they stay near half the bar or below. The table in section 2b used s = 1.7%; at 1.32% it is too kind.

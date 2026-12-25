@@ -2,6 +2,16 @@
 
 Newest first. Each entry: the question, what was tried, what was learned, dead ends, the exact next step.
 
+## 2026-12-24, late night: both waiting tests ran. Two noes
+- **Leveraged funds at the close** (trials 405-408, run 51710264186): the late move does **not** go the way their forced trades push: slope -0.005 (t -1.7), predicted above 0 with t > 2.5. Overnight reversal t -1.5 (needed < -2);
+  the leverage cut of March 2020 changed nothing (t 0.5). D1 failed, so no trading rule was run. **Thread 1 is closed.**
+- **Rises against falls** (trials 409-410, run 51711029156): no asymmetry. Reversing share after falls at 3 days 2.3% (t 1.4), after rises at 21 days -1.1% (t 0.3, wrong side); both shrink to about nothing in the second half. The placebo behaved.
+  **Closed**, no book was run.
+- **What it adds:** the median stock-specific volatility is 1.32% a day, not the 1.7% assumed in the note, and costs average 10.3 bps, so a book that follows its target daily needs a 12.4% share. The upper end (two standard errors) of
+  all four measured shares is about 3-6%. So plain price reversal in these stocks can't pay for itself in such a book, at either speed.
+- **Access:** the scheduled task had no repository attached; waiting for `add_repo` could never help. These two runs were started from the main session.
+- **Next step:** a new question that isn't price reversal. Section 2b's "neutral to volatility and max effect" idea now looks weak: the raw share is too small. Only take it up with a reason why the share should rise.
+
 ## 2026-12-24, night: what a reversal needs to pay its costs, and a test of rises against falls (no GitHub access again)
 - **Missing tonight:** second night in a row in which this session could not start Actions or push. **0 trials, no result from here.**
 - **Learned** (theory, simulation and trials already in the ledger; `notes/asym_reversal.md`, sections 2 and 2b):
@@ -80,7 +90,7 @@ stocks, time of day, who is trading, volatility and cross-asset pricing, or comb
 crowd-vs-institution split from trade size; entropy as a warning signal; vol-control flow; more month-end variants; hurdle reversal retunes.
 
 **Open threads, best first**
-1. **Leveraged-ETF close pressure, traded inside the day** (flows M3): position at 15:30 from the return so far times the leveraged-ETF stack, out at the
+1. (**closed 25 Dec 2026, failed**) **Leveraged-ETF close pressure, traded inside the day** (flows M3): position at 15:30 from the return so far times the leveraged-ETF stack, out at the
    close or the next open. Needs half-hour bars and an intraday tester.
 2. **Execution as the edge** (network): can a passive order earn part of the spread on reversal trades? First measure our real slippage from the fund's own
    fills. The assumed costs stay as they are until measured evidence and Kai say otherwise.
