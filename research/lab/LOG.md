@@ -2,6 +2,20 @@
 
 Newest first. Each entry: the question, what was tried, what was learned, dead ends, the exact next step.
 
+## 2026-12-24, night: what a reversal needs to pay its costs, and a test of rises against falls (no GitHub access again)
+- **Missing tonight:** second night in a row in which this session could not start Actions or push. **0 trials, no result from here.**
+- **Learned** (theory, simulation and trials already in the ledger; `notes/asym_reversal.md`, sections 2 and 2b):
+  1. A reversal book that follows its target daily breaks even at 0.63 x transitory share x volatility, **whatever its speed**. Our residual reversal has a share near 3%; costs need 6% in the top 300. Slowing it alone doesn't help; a no-trade band does.
+  2. **Shared risk hurts too, not only costs.** The always-on residual reversal (trial 353) is 2.5 to 3.6 times as volatile as independent names would make it: about 15-35 real bets from 160-200 names. Without that, its gross Sharpe of 0.72 would be
+     nearer 2. Rough numbers. Its largest known loadings are the max effect and low volatility.
+  3. Weights from an inverted correlation matrix don't fix that even on made-up data with planted shared risk (more turnover, lower gross Sharpe). Don't start there.
+- **Question:** a 2026 paper says rises reverse much more slowly than falls. Is one side's share big enough to pay?
+- **Ready:** `work/daily/20261224_asym_reversal.py`, at most 3 trials, pass marks fixed, checked on made-up data only. Forecast: probably no, and the known-factor gate would probably stop it even if the effect is real.
+- **Next step:** (1) read the result of `20261223_letf_close.py`: another session with access says it started it tonight (run 51710264186; not seen from here). Don't start it twice.
+  (2) Run `research/lab/remote.sh test research/lab/work/daily/20261224_asym_reversal.py`, once. It prints its own verdict (marks in section 4 of the note): A1 rises at 21 days t < -3 and falls at 3 days t > 2, each larger than the opposite side;
+  A2 placebo gaps |t| < 2.5; A3 a side's share above the printed cost bar, t > 3, same sign in both halves. A1, A2 and at least one side of A3 must pass, or no book is run and the idea is closed. If a book runs, `gates()` decides.
+  (3) Then decide whether a reversal signal made neutral to volatility and max effect deserves one pre-registered attempt (section 2b).
+
 ## 2026-12-23, night: leveraged funds at the close, planned but not tested (no GitHub access)
 - **Missing tonight:** the session could read the repo but not start Actions, read the trial ledger or push. **0 trials, no result.**
 - **Question** (thread 1, `notes/letf_close.md`): do leveraged funds push ETFs from 15:30 to the close, and does that revert overnight?
