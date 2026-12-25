@@ -34,10 +34,21 @@ class StrategyState:
     group: str = ""                             # family / generator group (diversity + scoreboard)
     evaluation: dict | None = None              # tonight's evaluation, if it was (re-)tested
     oos: pd.Series | None = None                # backtest OOS daily returns (correlation checks)
+    capital: pd.Series | None = None            # forward without simulated P&L, if it came to capital from shadow (D-068)
+
+
+def first_capital_mark(ts: pd.Series, alloc: pd.Series, since) -> int:
+    """Position of a book's first mark with capital. Marks without an allocation up to ``since`` (when it got its
+    seat) are shadow marks; a later zero is only a halt, still real. 0 = no shadow marks; len(ts) = no capital mark yet."""
+    zero = ~(pd.to_numeric(alloc, errors="coerce").fillna(0.0) > 0)
+    sim = (zero & (pd.to_datetime(ts, utc=True) <= pd.to_datetime(since, utc=True))).to_numpy().nonzero()[0]
+    return int(sim[-1]) + 1 if len(sim) else 0
 
 
 def stage_returns(s: StrategyState) -> pd.Series:
-    r = pd.Series(s.forward, dtype=float).dropna()
+    """Daily returns of the current stage. A capital holder's record holds no simulated shadow P&L (D-068)."""
+    src = s.capital if s.capital is not None and s.status in CAPITAL else s.forward
+    r = pd.Series(src, dtype=float).dropna()
     if s.since is None or r.empty:
         return r
     since = pd.Timestamp(s.since)

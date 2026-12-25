@@ -3,6 +3,7 @@ research run storage/review and the daily report. No network."""
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 from test_strategies import real_meta_market
@@ -368,6 +369,47 @@ def test_daily_report_leaves_shadow_pnl_out_of_a_new_capital_holder():
     assert m["strategies"][sid]["day"] == 40 and m["strategies"][sid]["pnl"] == 40
 
 
+def test_risk_record_of_a_new_capital_holder_has_no_simulated_pnl():
+    """D-068: the live record starts with real money. Simulated P&L before the seat is left out, a real loss on the
+    seat day is not, and a graduation from probation keeps the old behaviour."""
+    from jobs.common import capital_returns, forward_returns
+    from quant.allocator.lifecycle import StrategyState, stage_returns
+
+    db, sid = MemoryDB(), "pick"
+    cfg = _ctx(db, "2026-12-17 21:30").cfg
+
+    def mark(ts, pnl, alloc):
+        db.insert("equity_curve", {"ts": pd.Timestamp(ts, tz="UTC"), "scope": f"strategy:{sid}", "equity_usd": pnl,
+                                   "alloc_usd": alloc})
+
+    def record(since, previous="shadow"):
+        row = {"status": "live", "since": since, "previous": previous}
+        st = StrategyState("live", pd.Timestamp(since), forward_returns(db, cfg, sid), capital=capital_returns(db, cfg, sid, row))
+        return {str(k.date()): round(v, 6) for k, v in stage_returns(st).items()}
+
+    late = "2026-12-15 20:53:22+00:00"
+    mark("2026-12-14 21:07", -250.0, 0.0)
+    mark("2026-12-15 20:52", -6.0, 0.0)
+    assert record(late) == {}                                # no mark with capital yet
+    mark("2026-12-15 21:07", -15.0, 30_000.0)
+    assert record(late) == {}                                # one mark: nothing real happened that day
+    mark("2026-12-16 15:07", 0.0, 0.0)                       # a halt is still real
+    mark("2026-12-16 21:07", -615.0, 30_000.0)
+    mark("2026-12-17 21:07", -315.0, 30_000.0)
+    assert record(late) == {"2026-12-16": -0.02, "2026-12-17": 0.01}
+    # a seat taken earlier on a day with later marks: the real part of that day counts, losses included
+    early = "2026-12-16 15:00:00+00:00"
+    db2 = [r for r in db.select("equity_curve")]
+    db.delete("equity_curve", {"scope": f"strategy:{sid}"})
+    for r in db2[:3]:
+        db.insert("equity_curve", {**r, "alloc_usd": 0.0})
+    mark("2026-12-16 15:07", -100.0, 30_000.0)
+    mark("2026-12-16 21:07", -1_000.0, 30_000.0)
+    assert record(early) == {"2026-12-16": -0.03}
+    assert capital_returns(db, cfg, sid, {"status": "live", "since": early, "previous": "probation"}) is None
+    assert capital_returns(db, cfg, sid, {"status": "shadow", "since": early, "previous": "candidate"}) is None
+
+
 def test_daily_report_lists_strategies_trades_and_next_session():
     """D-040: every seated strategy with a TL;DR and its P&L, every real and simulated trade, and what to
     watch next session (Thu Dec 17 → Fri Dec 18: checkpoint, last session before the pause, events)."""
@@ -728,6 +770,36 @@ def test_shadow_whose_rules_changed_is_retired_and_tested_as_a_new_trial(panel):
     assert status == {"generated-old": "retired", "generated-rank": "retired", s.id: "shadow", "generated-paid": "live"}
     assert res.n_trials == 501 and [t.trial_no for t in res.trials] == [501]
     assert sorted(c.trial_no or 0 for c in out) == [0, 0, 501] and {c.id for c in out} == {s.id}
+
+
+def test_retested_seats_get_their_own_familys_pbo(cfg):
+    """D-068: a re-tested seat is compared with its family's trials (D-011), not with every trial of the night."""
+    from jobs.research_run import retest_families
+    from quant.generator.evaluate import Candidate, evaluate
+    from quant.generator.pipeline import ResearchResult
+
+    idx = pd.bdate_range("2017-01-02", "2024-12-31")
+    rng = np.random.default_rng(3)
+    fam = pd.DataFrame(rng.normal(0, 0.01, (len(idx), 6)), idx, [f"t{i}" for i in range(6)])
+    small = fam[["t0", "t1"]]
+    pool = pd.DataFrame(rng.normal(0, 0.01, (len(idx), 12)), idx, [f"t{i}" for i in range(12)])
+    res = ResearchResult([], [], 20, [], [], family_returns={"high52": fam, "inverse_vol": small})
+
+    class S:
+        id, family, name, params, timeframe = "x", "high52", "x", {}, "1d"
+
+    def cand(family, trial_no=None):
+        s = S()
+        s.family = family
+        r = fam["t0"].rename(None)
+        return Candidate(s, "existing", r, r, pd.DataFrame(), None, None, trial_no, family)
+
+    extra = [cand("high52"), cand("inverse_vol"), cand("generated", 21)]
+    pools = retest_families(res, extra)
+    assert list(pools["generated"].columns) == ["t21"] and "generated" not in res.family_returns
+    evaluate(extra, [0.1, 0.2, 0.3], pools, pool, 20, cfg, [])
+    scopes = [c.result["pbo_scope"] for c in extra]
+    assert scopes == ["family high52 (6 trials)", "all trials", "all trials"]  # under 5 trials: the pool, as D-011 says
 
 
 def test_email_report_sends_once_per_trading_day(monkeypatch):

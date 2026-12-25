@@ -22,7 +22,16 @@ import sys
 import numpy as np
 import pandas as pd
 
-from jobs.common import Ctx, finish, forward_returns, make_ctx, repo_is_public, research_depth, settings
+from jobs.common import (
+    Ctx,
+    capital_returns,
+    finish,
+    forward_returns,
+    make_ctx,
+    repo_is_public,
+    research_depth,
+    settings,
+)
 from quant.allocator import lifecycle
 from quant.backtest.costs import build_cost_model
 from quant.data.panel import build_daily_panel, estimate_spreads_bps
@@ -174,6 +183,17 @@ def existing_candidates(ctx: Ctx, md, cm, bars15, have: set[str], res: ResearchR
     return out
 
 
+def retest_families(res: ResearchResult, extra: list[Candidate]) -> dict[str, pd.DataFrame]:
+    """The PBO pools for re-tested seats: tonight's trials of each one's own family, as for any other candidate
+    (D-011, D-068). A changed strategy that was counted as a new trial joins its family's pool."""
+    out = dict(res.family_returns)
+    for c in extra:
+        if c.trial_no is not None and len(c.returns):
+            pool = out.get(c.family_key, pd.DataFrame())
+            out[c.family_key] = pd.concat([pool, c.returns.rename(f"t{c.trial_no}")], axis=1)
+    return out
+
+
 def retire_changed(ctx: Ctx, sid: str, why: str) -> None:
     reason = f"its rules changed in code (D-060, D-064), so its results no longer describe it; {why}"
     ctx.db.upsert("strategy_status", {"strategy_id": sid, "status": "retired", "since": ctx.now, "reason": reason,
@@ -208,7 +228,7 @@ def build_states(ctx: Ctx, evals: dict[str, dict], cands: dict[str, Candidate]) 
         fwd = forward_returns(db, cfg, sid) if status in (*lifecycle.SEATED, "cut") else pd.Series(dtype=float)
         since = pd.Timestamp(row["since"]) if row.get("since") else None
         out[sid] = lifecycle.StrategyState(status, since, fwd, exp, float(bt_dd) if bt_dd is not None else float("nan"),
-                                           strategy_group(fam, params), evals.get(sid), oos)
+                                           strategy_group(fam, params), evals.get(sid), oos, capital_returns(db, cfg, sid, row))
     return out
 
 
@@ -314,7 +334,7 @@ def run(ctx: Ctx, deep: bool = False, budget: int | None = None, optuna_trials: 
                                cfg["validation"]["oos_start"])
         all_ret = pd.DataFrame({f"t{t.trial_no}": t.returns for t in res.trials if len(t.returns)})
         trial_sr = [sharpe(t.returns.loc[cfg["validation"]["oos_start"]:]) for t in res.trials if len(t.returns)]
-        evaluate(extra, trial_sr, {}, all_ret, res.n_trials, cfg, windows)
+        evaluate(extra, trial_sr, retest_families(res, extra), all_ret, res.n_trials, cfg, windows)
     cands = {c.id: c for c in res.candidates + extra}
     # correlation with strategies holding capital is part of strict promotion; re-score with their OOS returns
     capital_ids = [k for k, v in status.items() if v in lifecycle.CAPITAL]

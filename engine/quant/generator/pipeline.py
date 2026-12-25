@@ -42,6 +42,7 @@ class ResearchResult:
     live: list[Candidate]
     notes: list[str]
     timings: dict = field(default_factory=dict)
+    family_returns: dict[str, pd.DataFrame] = field(default_factory=dict)  # tonight's trials per family (PBO, D-011)
 
 
 def run_strategy(s, md: MarketData, cm: CostModel, capital: float, bars: pd.DataFrame | None = None,
@@ -160,7 +161,7 @@ def run_research(md: MarketData, cfg: dict, cm: CostModel, bars15: pd.DataFrame 
     timings["total"] = time.time() - T0
     say(f"evaluated {len(cands)} candidates; {sum(c.result['passed'] for c in cands)} passed; "
         f"{len(live)} live; N={log.total} trials; {timings['total']:.0f}s total")
-    return ResearchResult(cands, log.trials, log.total, live, notes, timings)
+    return ResearchResult(cands, log.trials, log.total, live, notes, timings, family_returns)
 
 
 def _search_end(s, v: dict) -> str:

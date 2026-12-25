@@ -596,3 +596,14 @@ Format: **D-NNN (date): decision.** Reason.
 - **D-067 (2026-12-24): every trade run logs its regime votes and margins (board request).** The `regime` table keeps one row per day, so the
   NEUTRAL reading at 18:07 UTC on Dec 24, between two RISK-ON runs, was overwritten and can't be explained. Each run now writes a `regime` row to
   `events_log` with all votes and the distance of SPY, EWC and HYG/IEF from their moving averages. Logging only: the label and the scaling are unchanged. One test.
+- **D-068 (2026-12-25): two record fixes (Kai: yes to both).**
+  - *Overfitting check:* when `research_run` re-tested a seat that the night's search hadn't regenerated, it passed no family returns, so PBO always
+    fell back to all trials. D-011 says per family (all trials only under 5 family trials). Re-tests now use the night's trials of their own family.
+    No threshold changed. *Effect on stored nights:* `high52-66a79029` 0.68 and 0.71 become 0.21 and 0.23; it still fails Sharpe, DSR and drawdown.
+    Generated seats, all trials then family, Dec 22 to 24: 0.50 to 0.62, 0.68 to 0.72, 0.71 to 0.66: stricter on two of three nights, and the 13 retired on
+    Dec 24 would have been retired either way. `inverse_vol` has too few trials and keeps the pool.
+  - *Risk record:* a strategy that comes to capital from shadow is judged from its first mark with capital (`capital_returns`, the same start as the daily
+    report, D-063). On the seat day only moves after that mark count, so a real loss that day is never dropped; with no later mark the record starts the
+    next session. `high52-66a79029`: Dec 22 (+0.78%, simulated) leaves, the record starts Dec 23. Probation to live is unchanged, and so are all limits.
+  - *Open:* daily returns divide by the previous session's allocation. On Dec 24 the allocation rose from about $12,000 to $30,000 at the open, so that day
+    reads +1.77% in the record against +0.71% on the capital it had. It exaggerates losses in the same way. Not changed here. Two tests.

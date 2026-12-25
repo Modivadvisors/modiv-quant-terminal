@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from quant.allocator.lifecycle import CAPITAL, first_capital_mark
 from quant.config import Secrets, load_config, load_universe
 from quant.db.client import BaseDB, connect
 from quant.log import StructuredLogger, get_logger
@@ -158,16 +159,51 @@ def forward_returns(db: BaseDB, cfg: dict, sid: str) -> pd.Series:
     daily P&L change ÷ the capital it traded on (its allocation; shadow books trade a notional of
     starting capital × max weight per strategy). P&L from a trading pause is left out (D-051). Indexed by
     New York session date."""
+    df = _strategy_marks(db, cfg, sid)
+    if df.empty:
+        return pd.Series(dtype=float)
+    daily, base = _daily_marks(df, cfg)
+    return (pd.to_numeric(daily["equity_usd"]).diff() / base.shift(1).fillna(base)).dropna()
+
+
+def capital_returns(db: BaseDB, cfg: dict, sid: str, status_row: dict) -> pd.Series | None:
+    """``forward_returns`` of a capital holder without its earlier simulated shadow P&L (D-068): counted from its
+    first mark with capital. On the day it got capital only the moves after that mark count; with no later mark
+    that day, the record starts the next session. None if it didn't come from shadow (nothing to leave out)."""
+    if status_row.get("status") not in CAPITAL or status_row.get("previous") in CAPITAL or not status_row.get("since"):
+        return None
+    df = _strategy_marks(db, cfg, sid)
+    if df.empty or "alloc_usd" not in df:
+        return None
+    k = first_capital_mark(df["ts"], df["alloc_usd"], status_row["since"])
+    if k == 0:
+        return None
+    df = df.iloc[k:]
+    if df.empty:
+        return pd.Series(dtype=float)
+    daily, base = _daily_marks(df, cfg)
+    eq = pd.to_numeric(daily["equity_usd"])
+    r = eq.diff() / base.shift(1).fillna(base)
+    r.iloc[0] = (eq.iloc[0] - float(df["equity_usd"].iloc[0])) / base.iloc[0]
+    return r.iloc[1:] if int((df["d"] == daily.index[0]).sum()) == 1 else r
+
+
+def _strategy_marks(db: BaseDB, cfg: dict, sid: str) -> pd.DataFrame:
     rows = db.select("equity_curve", eq={"scope": f"strategy:{sid}"}, order="ts.asc",
                      columns="ts,equity_usd,alloc_usd")
     if not rows:
-        return pd.Series(dtype=float)
+        return pd.DataFrame()
     from jobs.window import exclude_pause_pnl, excluded_pauses
 
     df = exclude_pause_pnl(pd.DataFrame(rows), excluded_pauses(cfg, db))
     df["d"] = pd.to_datetime(df["ts"], utc=True).dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
+    return df
+
+
+def _daily_marks(df: pd.DataFrame, cfg: dict) -> tuple[pd.DataFrame, pd.Series]:
+    """(last mark of each session, the capital it traded on)."""
     daily = df.groupby("d").last()
     notional = cfg["capital"]["starting_usd"] * cfg["allocator"]["max_weight_per_strategy"]
     base = pd.to_numeric(daily.get("alloc_usd"), errors="coerce").replace(0, np.nan).fillna(notional) \
         if "alloc_usd" in daily else pd.Series(notional, index=daily.index)
-    return (pd.to_numeric(daily["equity_usd"]).diff() / base.shift(1).fillna(base)).dropna()
+    return daily, base

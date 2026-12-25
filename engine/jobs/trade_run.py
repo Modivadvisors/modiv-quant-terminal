@@ -699,13 +699,14 @@ def _strategy_returns(db, cfg: dict, spec_row: dict, sid: str) -> pd.Series:
 def risk_officer(ctx: Ctx, ids: list[str], specs: dict, status: dict) -> list[str]:
     """Cut (to status ``cut``) any capital-holding strategy whose forward results breach its statistical
     stop; its shares are then sold by the wind-down in this same run."""
-    from jobs.common import forward_returns
+    from jobs.common import capital_returns, forward_returns
 
     cut = []
     for sid in ids:
         m = specs[sid].get("metrics") or {}
         st = StrategyState(status=status[sid]["status"], since=status[sid].get("since"),
-                           forward=forward_returns(ctx.db, ctx.cfg, sid))
+                           forward=forward_returns(ctx.db, ctx.cfg, sid),
+                           capital=capital_returns(ctx.db, ctx.cfg, sid, status[sid]))
         why = risk_check(stage_returns(st), (float(m.get("oos_mean_daily") or 0.0), float(m.get("oos_vol_daily") or 0.0)),
                          float(m["oos_max_dd"]) if m.get("oos_max_dd") is not None else float("nan"), ctx.cfg)
         if why:

@@ -17,6 +17,8 @@ import re
 
 import pandas as pd
 
+from quant.allocator.lifecycle import first_capital_mark
+
 ET = "America/New_York"
 SHADOW_LINES = 60          # cap on simulated-trade lines (the rest are counted)
 SHADOW_PER_STRATEGY = 12   # cap per strategy
@@ -78,11 +80,9 @@ def strategy_pnl(db, cfg, sid: str, today, capital_since=None) -> dict:
         return {"pnl": None, "day": None, "alloc": None, "sessions": 0, "had_shadow": False}
     had_shadow = False
     if capital_since and "alloc_usd" in df:
-        # marks without capital before this stage are shadow marks; a later zero is only a halt, still real
-        alloc0 = ~(pd.to_numeric(df["alloc_usd"], errors="coerce").fillna(0.0) > 0)
-        sim = (alloc0 & (df["ts"] <= pd.to_datetime(capital_since, utc=True))).to_numpy().nonzero()[0]
-        if len(sim) and sim[-1] + 1 < len(df):
-            df = df.iloc[sim[-1] + 1:].copy()
+        k = first_capital_mark(df["ts"], df["alloc_usd"], capital_since)
+        if 0 < k < len(df):
+            df = df.iloc[k:].copy()
             df["equity_usd"] = pd.to_numeric(df["equity_usd"]) - float(df["equity_usd"].iloc[0])
             had_shadow = True
     pnl = float(df["equity_usd"].iloc[-1])
