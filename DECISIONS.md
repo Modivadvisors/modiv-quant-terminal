@@ -607,3 +607,8 @@ Format: **D-NNN (date): decision.** Reason.
     next session. `high52-66a79029`: Dec 22 (+0.78%, simulated) leaves, the record starts Dec 23. Probation to live is unchanged, and so are all limits.
   - *Open:* daily returns divide by the previous session's allocation. On Dec 24 the allocation rose from about $12,000 to $30,000 at the open, so that day
     reads +1.77% in the record against +0.71% on the capital it had. It exaggerates losses in the same way. Not changed here. Two tests.
+- **D-069 (2026-12-25): no doubled limit for the "Santa Claus rally" (Kai allowed 2x this week if it looked beneficial; it doesn't).** The cap in use is
+  30% of the book per strategy. Window left: last four sessions of December and first two of January.
+  - *Index, S&P 500 price:* +1.05% on average since 1950 (up 71%), but +0.39% since 2006 against +0.24% for any six days (t 0.3), and negative in each of the last three years.
+  - *Our live strategy, `high52-66a79029`, replayed:* -0.31% on average over 16 windows (2010 to 2025), up in 7, worst -3.8%, against +0.35% for any six days; it trailed SPY by 0.5 points.
+  - Doubling a position whose average in this window is a loss adds risk without expected gain. All limits stay; this permission isn't carried over to other weeks.
