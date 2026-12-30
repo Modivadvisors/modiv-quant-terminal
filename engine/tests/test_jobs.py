@@ -369,6 +369,19 @@ def test_daily_report_leaves_shadow_pnl_out_of_a_new_capital_holder():
     assert m["strategies"][sid]["day"] == 40 and m["strategies"][sid]["pnl"] == 40
 
 
+def test_daily_report_percent_uses_the_capital_held_during_the_session():
+    """D-070: on Dec 30 the regime cut the allocation after the close, and the day's loss was divided by the smaller number."""
+    db, sid = MemoryDB(), "pick"
+    db.upsert("strategies", {"strategy_id": sid, "name": "Pick", "hypothesis": "Rule."}, "strategy_id")
+    db.upsert("strategy_status", {"strategy_id": sid, "status": "live", "since": "2026-12-15 14:00:00+00:00"}, "strategy_id")
+    for ts, pnl, alloc in (("2026-12-15 21:07", 0.0, 30_000.0), ("2026-12-16 20:52", -290.0, 30_000.0),
+                           ("2026-12-16 21:07", -300.0, 22_500.0)):
+        db.insert("equity_curve", {"ts": pd.Timestamp(ts, tz="UTC"), "scope": f"strategy:{sid}", "equity_usd": pnl,
+                                   "alloc_usd": alloc})
+    md_, _ = build_daily_report(_ctx(db, "2026-12-16 21:30"))
+    assert "(-1.00%)" in md_ and "(-1.33%)" not in md_
+
+
 def test_daily_report_says_eligible_only_once_the_sessions_are_done():
     """The Dec 25 report called shadows with 9 of the 10 sessions needed "eligible"."""
     db = MemoryDB()

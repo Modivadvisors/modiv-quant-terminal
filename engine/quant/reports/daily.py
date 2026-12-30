@@ -88,7 +88,8 @@ def strategy_pnl(db, cfg, sid: str, today, capital_since=None) -> dict:
     pnl = float(df["equity_usd"].iloc[-1])
     prev = df[df["d"] < today]
     day = pnl - (float(prev["equity_usd"].iloc[-1]) if len(prev) else 0.0) if df["d"].iloc[-1] == today else 0.0
-    alloc = pd.to_numeric(df.get("alloc_usd"), errors="coerce").iloc[-1] if "alloc_usd" in df else None
+    # the most it was allocated in its last session: a regime cut booked after the close must not shrink the base (D-070)
+    alloc = pd.to_numeric(df.loc[df["d"] == df["d"].iloc[-1], "alloc_usd"], errors="coerce").max() if "alloc_usd" in df else None
     return {"pnl": pnl, "day": day, "alloc": None if alloc is None or pd.isna(alloc) else float(alloc),
             "sessions": int(df["d"].nunique()), "had_shadow": had_shadow}
 

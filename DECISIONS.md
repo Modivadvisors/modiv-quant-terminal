@@ -612,3 +612,7 @@ Format: **D-NNN (date): decision.** Reason.
   - *Index, S&P 500 price:* +1.05% on average since 1950 (up 71%), but +0.39% since 2006 against +0.24% for any six days (t 0.3), and negative in each of the last three years.
   - *Our live strategy, `high52-66a79029`, replayed:* -0.31% on average over 16 windows (2010 to 2025), up in 7, worst -3.8%, against +0.35% for any six days; it trailed SPY by 0.5 points.
   - Doubling a position whose average in this window is a loss adds risk without expected gain. All limits stay; this permission isn't carried over to other weeks.
+- **D-070 (2026-12-30): a holder's percentages use the capital it held during the session (report bug, found by the board's devil's advocate, fixed by the nightly PM).** The
+  daily report divided a holder's P&L by its last allocation of the day. On Dec 30 the regime turned NEUTRAL in the 21:07 UTC run, after the close, so the allocation fell from
+  about $30,040 to $22,477 with no trade, and `high52-66a79029` read -1.04% instead of -0.78%. The base is now the largest allocation of its last session. Dollar figures were
+  right. Display only: the ledger, the risk officer and the stored Dec 30 report are unchanged. One test.
