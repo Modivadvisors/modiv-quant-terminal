@@ -863,3 +863,22 @@ def test_email_report_sends_once_per_trading_day(monkeypatch):
     h = md_to_html("## TL;DR\n- **a** *b*\n  - c\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n_note_ <i>")
     assert "<b>a</b> <i>b</i>" in h and h.count("<ul") == 2 and "<td" in h and "---" not in h
     assert "<i>note</i>" in h and "&lt;i&gt;" in h
+
+
+def test_verdict_leaves_shadow_pnl_out_of_a_strategy_that_came_to_capital():
+    """D-071: checkpoint 3 counted a holder from its first shadow mark, so simulated money showed up as "Live P&L"."""
+    from quant.reports.final import build_verdict
+
+    db = MemoryDB()
+    _seed(db, _baseline(), since="2026-12-15 20:53")
+    sid = db.select("strategies")[0]["strategy_id"]
+    _marks(db, "total", [("2026-12-14 21:07", 100_000.0), ("2026-12-16 21:07", 99_960.0)])
+    _marks(db, f"strategy:{sid}", [("2026-12-14 21:07", 500.0), ("2026-12-15 20:52", 100.0)], alloc=0.0)
+    _marks(db, f"strategy:{sid}", [("2026-12-15 21:07", 90.0), ("2026-12-16 21:07", 50.0)], alloc=12_000.0)
+    db.insert("backtests", {"backtest_id": "b1", "strategy_id": sid, "passed": False, "fragile": False,
+                            "metrics": {"oos_mean_daily": 0.0, "oos_vol_daily": 0.01},
+                            "created_at": pd.Timestamp("2026-12-14", tz="UTC")})
+    sess = [pd.Timestamp(d) for d in ("2026-12-14", "2026-12-15", "2026-12-16")]
+    _, v = build_verdict(_ctx(db, "2026-12-16 22:13"), sess)
+    assert v["strategies"][0]["pnl"] == pytest.approx(-40)
+    assert v["strategies"][0]["z"] == pytest.approx(-40 / 12_000 / 0.01)  # n/a before: shadow days have no allocation

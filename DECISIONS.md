@@ -616,3 +616,7 @@ Format: **D-NNN (date): decision.** Reason.
   daily report divided a holder's P&L by its last allocation of the day. On Dec 30 the regime turned NEUTRAL in the 21:07 UTC run, after the close, so the allocation fell from
   about $30,040 to $22,477 with no trade, and `high52-66a79029` read -1.04% instead of -0.78%. The base is now the largest allocation of its last session. Dollar figures were
   right. Display only: the ledger, the risk officer and the stored Dec 30 report are unchanged. One test.
+- **D-071 (2026-12-31): the checkpoint verdict counts a strategy from its first mark with capital (report bug, fixed by the nightly PM).** D-063 fixed this in the daily report only.
+  Checkpoint 3 showed `high52-66a79029` at -$227.03 "Live P&L"; that starts at its first shadow mark on Dec 11, so it holds simulated money. Since it got capital it made -$197.37, as the
+  daily report says. The same shadow days, with no allocation to divide by, made its gap z read n/a. Display only: the book's figures, the score, the risk officer and the stored checkpoint 3 are unchanged.
+  One test. *Open:* the table lists only strategies that hold capital now, so the inverse-vol baseline's result from Dec 11 to 22 is missing from it.

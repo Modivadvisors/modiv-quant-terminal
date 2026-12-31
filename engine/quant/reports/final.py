@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from quant.allocator.allocator import live_zscore
+from quant.allocator.lifecycle import first_capital_mark
 from quant.validation.bootstrap import periods_to_significance, stationary_bootstrap_ci
 from quant.validation.pbo import pbo_cscv
 
@@ -227,6 +228,9 @@ def build_verdict(ctx, sess: list[pd.Timestamp], md=None, title: str = "FINAL VE
         s = scope(f"strategy:{sid}")
         if s.empty:
             continue
+        if status[sid]["status"] == "live" and status[sid].get("since"):  # no simulated shadow P&L in a live row (D-071)
+            k = first_capital_mark(s["ts"], s["alloc_usd"], status[sid]["since"])
+            s = s.iloc[k:] if k < len(s) else s
         pnl = float(s["equity_usd"].iloc[-1]) - float(s["equity_usd"].iloc[0])
         dd = s.assign(d=s["ts"].dt.tz_convert(ET).dt.date).groupby("d").agg(v=("equity_usd", "last"), a=("alloc_usd", "last"))
         lr = (dd["v"].diff() / dd["a"].shift()).dropna()
