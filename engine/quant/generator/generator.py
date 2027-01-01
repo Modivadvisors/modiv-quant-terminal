@@ -38,7 +38,7 @@ import pandas as pd
 from quant.backtest.costs import CostModel
 from quant.backtest.engine import run_backtest
 from quant.data.panel import MarketData
-from quant.features.primitives import REGISTRY, FeatureStore, Primitive, by_key
+from quant.features.primitives import BRK, MOM, REGISTRY, REV, VOL, FeatureStore, Primitive, by_key
 from quant.features.regime import regime_labels
 from quant.strategies.base import (
     Strategy,
@@ -249,6 +249,12 @@ def _op_text(op: str) -> str:
     return "is above" if op == ">" else "is below"
 
 
+# The side of a ranking each economic story supports: +1 the highest values, -1 the lowest (D-072).
+RANK_SIDE = {MOM: 1, BRK: 1, VOL: -1, REV: -1}
+AGAINST_USUAL = ("No established reason: it holds the opposite side from the one the usual research on this measure favours, "
+                 "so treat it as a statistical pattern only.")
+
+
 def describe_genome(g: Genome) -> tuple[str, str]:
     """(rules_text, hypothesis): auto-written, template-based (no LLM)."""
     def cond_txt(c):
@@ -282,9 +288,12 @@ def describe_genome(g: Genome) -> tuple[str, str]:
         parts.append({"not_risk_off": "FILTER stand aside in RISK-OFF regimes",
                       "bench_up": "FILTER only while SPY is above its 200-day average"}[g.filt])
     rules = "; ".join(parts) + "."
-    keys = [c[0] for c in g.conds] + ([g.rank_key] if g.kind == "rank" else [])
     why = []
-    for k in dict.fromkeys(keys):
+    if g.kind == "rank":  # the ranking picks the names, so its reason comes first (the daily report shows only the first)
+        lead = by_key(g.rank_key).intuition
+        usual = RANK_SIDE.get(lead)
+        why.append(AGAINST_USUAL if usual and g.rank_dir * usual < 0 else lead)
+    for k in dict.fromkeys(c[0] for c in g.conds):
         why.append(by_key(k).intuition)
     if g.filt == "not_risk_off":
         why.append("Stepping aside in stressed regimes avoids the momentum crashes and correlation spikes that dominate drawdowns.")

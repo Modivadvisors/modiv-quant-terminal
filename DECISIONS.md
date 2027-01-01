@@ -620,3 +620,7 @@ Format: **D-NNN (date): decision.** Reason.
   Checkpoint 3 showed `high52-66a79029` at -$227.03 "Live P&L"; that starts at its first shadow mark on Dec 11, so it holds simulated money. Since it got capital it made -$197.37, as the
   daily report says. The same shadow days, with no allocation to divide by, made its gap z read n/a. Display only: the book's figures, the score, the risk officer and the stored checkpoint 3 are unchanged.
   One test. *Open:* the table lists only strategies that hold capital now, so the inverse-vol baseline's result from Dec 11 to 22 is missing from it.
+- **D-072 (2027-01-01): a generated ranking gives its own reason first, for the side it holds (text bug, found by the board's fundamental analyst, fixed by the nightly PM).**
+  The "why" listed the side conditions before the ranking, and the daily report shows only the first reason, so `generated-0513faeb` (holds the calmest ETFs) was explained by trends.
+  `generated-959c7423` holds the *most* volatile stocks, yet its text cited the low-risk effect. The ranking's reason now comes first, and one that holds the side opposite to its usual
+  story says it has no established reason. Text only: rules, ids, trial hashes, signals and gates are unchanged. One test. *Open:* entry conditions still quote a story without regard to their direction.

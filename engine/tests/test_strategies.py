@@ -575,3 +575,20 @@ def test_vol_target_scales_down_in_high_vol():
     s = FAMILIES["vol_target"].make({"target": 0.10, "lookback": 20}, ["SPY"])
     w = s.generate_signals(md)["SPY"]
     assert w.max() <= 1.0 + 1e-12 and w.iloc[300:].min() < 1.0
+
+
+def test_a_rankings_own_reason_comes_first_and_never_contradicts_its_side():
+    """D-072: the daily report shows only the first reason, so it must be the ranking's, for the side it holds."""
+    from quant.features.primitives import MOM, VOL
+    from quant.generator.generator import AGAINST_USUAL
+    from quant.reports.daily import tldr
+
+    def why(key, side, **kw):
+        g = Genome(kind="rank", universe="us_etf", rank_key=key, rank_dir=side, max_pos=8, **kw)
+        return describe_genome(g)[1]
+
+    low = why("rvol(n=63)", -1, conds=[("ma_ratio(n=200)", ">", -1)])
+    assert tldr(low)[1] == VOL and MOM in low
+    high = why("atr_pct(n=14)", 1, conds=[("ret(n=252)", ">", 0.5)])
+    assert tldr(high)[1] == AGAINST_USUAL and VOL not in high and MOM in high
+    assert tldr(why("mom_blend", 1))[1] == MOM
